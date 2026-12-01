@@ -114,8 +114,8 @@ check(chainSet.has('tests/package-chain.test.mjs'),
 //   连同 `package.json` 里同名的那段一起删掉**,集合仍一致 ⇒ 全绿。所以这里把**大小**钉成常量。
 //   ⚠️ 这两个数字**故意手写**:加/删链段(或加/删 `tests/*.test.mjs`)必须同步改它 ——
 //   改这个常量就是一次**需要 review 的动作**,不许顺手改绿。
-const EXPECTED_SEGS = 70;          // unit.mjs(1) + tests/*.test.mjs(69;含 rc.4/M22-8 新增的 effort-ui)
-const EXPECTED_DISK_TESTS = 70;    // 磁盘上的 tests/*.test.mjs(含 EXCLUDED 里那 1 个 + M22-8 新增 1 个)
+const EXPECTED_SEGS = 78;          // unit.mjs(1) + tests/*.test.mjs(77;2.1 新增 8 个夹具后由 70 提到 78)
+const EXPECTED_DISK_TESTS = 78;    // 磁盘上的 tests/*.test.mjs(2.1 新增 8 个功能夹具:export-restore2 / import-dsweb-title-lock / restore-metadata / restore-regressions / scan-dsweb / surgery / tool-mask / tree-restore-overlay;另 3 个 R-16~R-18 是 .fixture.mjs 辅助文件,不计入)
 check(segs.length === EXPECTED_SEGS,
   '★★⑤ 链上段数 = ' + EXPECTED_SEGS + '(实测 ' + J(segs.length) + ';删/加一段必须同步改 EXPECTED_SEGS ——'
     + '删段不删文件由 ①② 抓,删文件又删段只由这条抓)');

@@ -1,14 +1,14 @@
 // dsh-ling — M21-3 · settings 写面源级枚举断言(rc.4 · ALIGN-v7 §1.4)
 // -------------------------------------------------------------------------------------------
 // 本文件 = 两件事:
-//   ① 常量 `SETTINGS_WRITE_FACES`(21 行 / 20 端点),逐行 = ALIGN-v7 §1.3 的 21 行表;
+//   ① 常量 `SETTINGS_WRITE_FACES`(22 行 / 21 端点),在 ALIGN-v7 §1.3 的 21 行表上登记 /toolmask;
 //   ② 断言组(源级,读源码法,模板 = tests/mode.test.mjs:218-226 的 readFileSync + check):
-//      E1  长度 === 21(「登记后 21」:M21-4 / M21-7 各 +1 行;rc.4 前的 19 不是断言基数)
-//      E2  去重端点 === 20(「登记后 20」;登记前 18)
+//      E1  长度 === 22(2.1 新增 /toolmask 一行)
+//      E2  去重端点 === 21(/toolmask 是独立端点)
 //      E3  每行 regAt/endAt 与现树实测逐字相等(register 行 / 第一条 `    }));`)
 //      E4  table → source:每个写点在源码里真的是非注释的 `settings.update(` 行
-//      E5  endpoint 类写点 `file:line` 在数组里恰好出现一次(api.js:3676 只许挂在 /suggestions/apply),
-//          且 endpoint 类写点条数 === 14(现树 api.js 的 14 条真写点;少一条即红)
+//      E5  endpoint 类写点 `file:line` 在数组里恰好出现一次(api.js:3739 只许挂在 /suggestions/apply),
+//          且 endpoint 类写点条数 === 15(现树 api.js 的 15 条真写点;少一条即红)
 //      E6  `writeAt:null` 白名单 === ['/persona/check','/persona/genesis'],其余行非空
 //      E7  endpoint 类写点 `line ∈ [regAt,endAt]`(同一文件;跨文件即红)
 //      E8  helper 类写点 `calledFrom ∈ [regAt,endAt]` 且 file ∈ {rules.js,suggestions.js,mode.js}
@@ -27,7 +27,7 @@
 //
 // 跑法(交付目录内):
 //   node settings-write-faces.test.mjs                 # 基线:全绿 exit 0
-//   node settings-write-faces.test.mjs --table         # 另打印 21 行证据表
+//   node settings-write-faces.test.mjs --table         # 另打印 22 行证据表
 //   node settings-write-faces.test.mjs --mutate=MUT-A1 # 变异:期望变红(exit 0 = 如期红),日志即证据
 // 变异 id:MUT-A1 / MUT-A2 / MUT-DROP / MUT-UNREG / MUT-3454
 //
@@ -40,125 +40,129 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // ═══════════════════════════════════════════════════════════════════════════════════════════
-// 常量:settings 写面全景(21 行 / 20 端点;行号 = 本卡开工时 M21-4 + M21-7 落地后的实测值)
+// 常量:settings 写面全景(22 行 / 21 端点;行号 = 2.1 源树实测值)
 // 形状 = { endpoint, gate:'surgery'|'confirm'|'local'|'none', regAt, endAt, writeAt, reason }
 //   writeAt = null                        // 0 settings 写(只许 §1.4-2 的白名单两项)
 //           | { file, line, kind:'endpoint'|'helper', calledFrom? }
 //           | [ 同上, … ]                 // 一个端点有多条写点行时用数组(逐条都判区间)
 //   多写点的行(/assistant/config、/inject、/suggestions/apply、/persona/hint-adopt 等)用数组,
-//   否则 21 行装不下 27 个写点 —— 形状的"一个端点一行"口径来自 ALIGN-v7 §1.3,不拆行。
+//   否则单行无法登记一个端点的所有写点 —— 形状的"一个端点一行"口径来自 ALIGN-v7 §1.3,不拆行。
 // ═══════════════════════════════════════════════════════════════════════════════════════════
 export const SETTINGS_WRITE_FACES = [
   // ── §1.3 行 1–14:受手术门的 14 个端点(其中行 2、行 11 是 0 settings 写) ───────────────────
-  { endpoint: '/persona', gate: 'surgery', regAt: 2357, endAt: 2411,
-    writeAt: { file: 'api.js', line: 2393, kind: 'endpoint' },
-    reason: '写 persona.* / styles.*(api.js:2393 settings.update(appended ? {persona,styles} : {persona}))' },
+  { endpoint: '/persona', gate: 'surgery', regAt: 2364, endAt: 2418,
+    writeAt: { file: 'api.js', line: 2400, kind: 'endpoint' },
+    reason: '写 persona.* / styles.*(api.js:2400 settings.update(appended ? {persona,styles} : {persona}))' },
 
-  { endpoint: '/persona/check', gate: 'surgery', regAt: 2697, endAt: 2714, writeAt: null,
-    reason: '验句预言机,0 settings 写(api.js:2698 自述):只过门、不落盘' },
+  { endpoint: '/persona/check', gate: 'surgery', regAt: 2732, endAt: 2749, writeAt: null,
+    reason: '验句预言机,0 settings 写(api.js:2735 自述):只过门、不落盘' },
 
-  { endpoint: '/persona/self-summary', gate: 'surgery', regAt: 2732, endAt: 2753,
-    writeAt: { file: 'api.js', line: 2743, kind: 'endpoint' },
-    reason: '写 persona.aiTitle(api.js:2743)' },
+  { endpoint: '/persona/self-summary', gate: 'surgery', regAt: 2767, endAt: 2788,
+    writeAt: { file: 'api.js', line: 2778, kind: 'endpoint' },
+    reason: '写 persona.aiTitle(api.js:2778)' },
 
-  { endpoint: '/persona/hint-adopt', gate: 'surgery', regAt: 2758, endAt: 2787,
+  { endpoint: '/persona/hint-adopt', gate: 'surgery', regAt: 2793, endAt: 2822,
     writeAt: [
-      { file: 'rules.js', line: 81, kind: 'helper', calledFrom: 2773 }, // proposeHabit → persist
-      { file: 'rules.js', line: 81, kind: 'helper', calledFrom: 2775 }, // resolveHabit → persist
+      { file: 'rules.js', line: 81, kind: 'helper', calledFrom: 2808 }, // proposeHabit → persist
+      { file: 'rules.js', line: 81, kind: 'helper', calledFrom: 2810 }, // resolveHabit → persist
     ],
-    reason: '写 habits / habitsPending(rules.js:81 ← api.js:2773/2775);**不写 ruleMeta**(ruleMeta 只由 addRule/removeRule 写 = 行 5)' },
+    reason: '写 habits / habitsPending(rules.js:81 ← api.js:2808/2810);**不写 ruleMeta**(ruleMeta 只由 addRule/removeRule 写 = 行 5)' },
 
-  { endpoint: '/persona/rule', gate: 'surgery', regAt: 2800, endAt: 2840,
+  { endpoint: '/persona/rule', gate: 'surgery', regAt: 2835, endAt: 2875,
     writeAt: [
-      { file: 'rules.js', line: 81, kind: 'helper', calledFrom: 2809 }, // removeRule → persist
-      { file: 'rules.js', line: 81, kind: 'helper', calledFrom: 2820 }, // addRule → persist
+      { file: 'rules.js', line: 81, kind: 'helper', calledFrom: 2844 }, // removeRule → persist
+      { file: 'rules.js', line: 81, kind: 'helper', calledFrom: 2855 }, // addRule → persist
     ],
-    reason: '写 hardRules / ruleMeta(rules.js:81 ← api.js:2809 removeRule / 2820 addRule)' },
+    reason: '写 hardRules / ruleMeta(rules.js:81 ← api.js:2844 removeRule / 2855 addRule)' },
 
-  { endpoint: '/persona/habit', gate: 'surgery', regAt: 2844, endAt: 2876,
+  { endpoint: '/persona/habit', gate: 'surgery', regAt: 2879, endAt: 2911,
     writeAt: [
-      { file: 'rules.js', line: 81, kind: 'helper', calledFrom: 2853 }, // proposeHabit → persist
-      { file: 'rules.js', line: 81, kind: 'helper', calledFrom: 2866 }, // resolveHabit → persist
-      { file: 'rules.js', line: 81, kind: 'helper', calledFrom: 2872 }, // removeHabit → persist
+      { file: 'rules.js', line: 81, kind: 'helper', calledFrom: 2888 }, // proposeHabit → persist
+      { file: 'rules.js', line: 81, kind: 'helper', calledFrom: 2901 }, // resolveHabit → persist
+      { file: 'rules.js', line: 81, kind: 'helper', calledFrom: 2907 }, // removeHabit → persist
     ],
-    reason: '写 habits / habitsPending(rules.js:81 ← api.js:2853/2866/2872)' },
+    reason: '写 habits / habitsPending(rules.js:81 ← api.js:2888/2901/2907)' },
 
-  { endpoint: '/persona/habits/scan', gate: 'surgery', regAt: 2880, endAt: 2926,
-    writeAt: { file: 'rules.js', line: 81, kind: 'helper', calledFrom: 2913 },
-    reason: '写 habitsPending(rules.js:81 ← api.js:2913 proposeHabit)' },
+  { endpoint: '/persona/habits/scan', gate: 'surgery', regAt: 2915, endAt: 2961,
+    writeAt: { file: 'rules.js', line: 81, kind: 'helper', calledFrom: 2948 },
+    reason: '写 habitsPending(rules.js:81 ← api.js:2948 proposeHabit)' },
 
-  { endpoint: '/persona/habits/reflect', gate: 'surgery', regAt: 2930, endAt: 3043,
-    writeAt: { file: 'rules.js', line: 81, kind: 'helper', calledFrom: 3030 },
-    reason: '写 habitsPending(rules.js:81 ← api.js:3030 proposeHabit;另写 kv habits.reflect.* = 运行记录,非 settings)' },
+  { endpoint: '/persona/habits/reflect', gate: 'surgery', regAt: 2965, endAt: 3078,
+    writeAt: { file: 'rules.js', line: 81, kind: 'helper', calledFrom: 3065 },
+    reason: '写 habitsPending(rules.js:81 ← api.js:3065 proposeHabit;另写 kv habits.reflect.* = 运行记录,非 settings)' },
 
-  { endpoint: '/persona/grow', gate: 'surgery', regAt: 3102, endAt: 3137,
-    writeAt: { file: 'api.js', line: 3127, kind: 'endpoint' },
-    reason: '写 persona.*(+styles)(api.js:3127)' },
+  { endpoint: '/persona/grow', gate: 'surgery', regAt: 3137, endAt: 3172,
+    writeAt: { file: 'api.js', line: 3162, kind: 'endpoint' },
+    reason: '写 persona.*(+styles)(api.js:3162)' },
 
-  { endpoint: '/persona/rollback', gate: 'surgery', regAt: 3140, endAt: 3169,
-    writeAt: { file: 'api.js', line: 3159, kind: 'endpoint' },
-    reason: '写 persona / styles 回滚(api.js:3159)' },
+  { endpoint: '/persona/rollback', gate: 'surgery', regAt: 3175, endAt: 3204,
+    writeAt: { file: 'api.js', line: 3194, kind: 'endpoint' },
+    reason: '写 persona / styles 回滚(api.js:3194)' },
 
-  { endpoint: '/persona/genesis', gate: 'surgery', regAt: 3537, endAt: 3586, writeAt: null,
-    reason: '0 settings 写(writeAt:null 白名单第 2 项):唯一写盘 = api.js:3581 memory.kvSet("genesis.last", …),非 settings' },
+  { endpoint: '/persona/genesis', gate: 'surgery', regAt: 3600, endAt: 3649, writeAt: null,
+    reason: '0 settings 写(writeAt:null 白名单第 2 项):唯一写盘 = api.js:3644 memory.kvSet("genesis.last", …),非 settings' },
 
-  { endpoint: '/feedback/apply', gate: 'surgery', regAt: 3607, endAt: 3629,
-    writeAt: { file: 'rules.js', line: 81, kind: 'helper', calledFrom: 3617 },
-    reason: '写 habits(rules.js:81 ← api.js:3617 applySuggestionAsRule → feedback.js:211/213 proposeHabit/resolveHabit)' },
+  { endpoint: '/feedback/apply', gate: 'surgery', regAt: 3670, endAt: 3692,
+    writeAt: { file: 'rules.js', line: 81, kind: 'helper', calledFrom: 3680 },
+    reason: '写 habits(rules.js:81 ← api.js:3680 applySuggestionAsRule → feedback.js:211/213 proposeHabit/resolveHabit)' },
 
-  { endpoint: '/suggestions/apply', gate: 'surgery', regAt: 3655, endAt: 3690,
+  { endpoint: '/suggestions/apply', gate: 'surgery', regAt: 3718, endAt: 3753,
     writeAt: [
-      { file: 'api.js', line: 3676, kind: 'endpoint' },                                // 身份支 sealPhrase
-      { file: 'suggestions.js', line: 32, kind: 'helper', calledFrom: 3678 },           // aiName/userTitle
-      { file: 'rules.js', line: 81, kind: 'helper', calledFrom: 3678 },                 // hardrule 支 → proposeHabit
+      { file: 'api.js', line: 3739, kind: 'endpoint' },                                // 身份支 sealPhrase
+      { file: 'suggestions.js', line: 32, kind: 'helper', calledFrom: 3741 },           // aiName/userTitle
+      { file: 'rules.js', line: 81, kind: 'helper', calledFrom: 3741 },                 // hardrule 支 → proposeHabit
     ],
-    reason: '写 sealPhrase(api.js:3676 身份支)+ aiName/userTitle/…(suggestions.js:32 ← api.js:3678)+ habits(rules.js:81 ← 同跳 hardrule 支)。api.js:3676 **只**属于本行(不许挂回 /persona/genesis)' },
+    reason: '写 sealPhrase(api.js:3739 身份支)+ aiName/userTitle/…(suggestions.js:32 ← api.js:3741)+ habits(rules.js:81 ← 同跳 hardrule 支)。api.js:3739 **只**属于本行(不许挂回 /persona/genesis)' },
 
-  { endpoint: '/import', gate: 'surgery', regAt: 3812, endAt: 3863,
-    writeAt: { file: 'api.js', line: 3846, kind: 'endpoint' },
-    reason: '写整包(api.js:3846)' },
+  { endpoint: '/import', gate: 'surgery', regAt: 3889, endAt: 3940,
+    writeAt: { file: 'api.js', line: 3923, kind: 'endpoint' },
+    reason: '写整包(api.js:3923)' },
 
   // ── §1.3 行 15/16:`/mode/toggle` 两半边(同一 register,两行) ──────────────────────────────
-  { endpoint: '/mode/toggle', half: 'global', gate: 'none', regAt: 2150, endAt: 2231,
-    writeAt: { file: 'api.js', line: 2205, kind: 'endpoint' },
-    reason: '全局半边(M24b 起):**confirm:true + 宿主认证;不限定本机**(远端也可设新会话默认);模型原样;不过手术门 ⇒ 写 mode.lastMode(api.js:2205)+ 平台默认档位(api.js:2195 saveSelection,只换 reasoningEffort)' },
+  { endpoint: '/mode/toggle', half: 'global', gate: 'none', regAt: 2157, endAt: 2238,
+    writeAt: { file: 'api.js', line: 2212, kind: 'endpoint' },
+    reason: '全局半边(M24b 起):**confirm:true + 宿主认证;不限定本机**(远端也可设新会话默认);模型原样;不过手术门 ⇒ 写 mode.lastMode(api.js:2212)+ 平台默认档位(api.js:2202 saveSelection,只换 reasoningEffort)' },
 
-  { endpoint: '/mode/toggle', half: 'session', gate: 'none', regAt: 2150, endAt: 2231,
-    writeAt: { file: 'mode.js', line: 91, kind: 'helper', calledFrom: 2227 },
-    reason: '会话半边:**门已删(D-2),rc.4 后 0 settings 写** —— mode.js:91 只在 opts.setDefault===true 时执行,而 mode.js:105 缺省 false + api.js:2227 显式 {setDefault:false} ⇒ 双侧钉死(仓内无到达点)。登记它只为补集断言:E13 的"第 17 条真调用"不成孤儿' },
+  { endpoint: '/mode/toggle', half: 'session', gate: 'none', regAt: 2157, endAt: 2238,
+    writeAt: { file: 'mode.js', line: 91, kind: 'helper', calledFrom: 2234 },
+    reason: '会话半边:**门已删(D-2),rc.4 后 0 settings 写** —— mode.js:91 只在 opts.setDefault===true 时执行,而 mode.js:105 缺省 false + api.js:2234 显式 {setDefault:false} ⇒ 双侧钉死(仓内无到达点)。登记它只为补集断言:E13 的"第 17 条真调用"不成孤儿' },
 
   // ── §1.3 行 17–19:免手术门的三个已建写面 ────────────────────────────────────────────────
-  { endpoint: '/inject', gate: 'none', regAt: 2477, endAt: 2596,
+  { endpoint: '/inject', gate: 'none', regAt: 2512, endAt: 2631,
     writeAt: [
-      { file: 'api.js', line: 2525, kind: 'endpoint' }, // inject.* 收窄后
-      { file: 'api.js', line: 2536, kind: 'endpoint' }, // persona.enabled + inject.memoryEnabled(入位支)
+      { file: 'api.js', line: 2560, kind: 'endpoint' }, // inject.* 收窄后
+      { file: 'api.js', line: 2571, kind: 'endpoint' }, // persona.enabled + inject.memoryEnabled(入位支)
     ],
-    reason: '已知例外(有意不过门,surgery.js:16-18):写 inject.* / persona.enabled(api.js:2525/2536);端点内自有白名单' },
+    reason: '已知例外(有意不过门,surgery.js:16-18):写 inject.* / persona.enabled(api.js:2560/2571);端点内自有白名单' },
 
-  { endpoint: '/auto', gate: 'none', regAt: 2420, endAt: 2456,
-    writeAt: { file: 'api.js', line: 2440, kind: 'endpoint' },
-    reason: '免手术门:写 auto 五键(api.js:2440);端点内自有 sanitizeAutoPatch 白名单 + AUTO_NUMBER_RANGES 区间' },
+  { endpoint: '/auto', gate: 'none', regAt: 2427, endAt: 2463,
+    writeAt: { file: 'api.js', line: 2447, kind: 'endpoint' },
+    reason: '免手术门:写 auto 五键(api.js:2447);端点内自有 sanitizeAutoPatch 白名单 + AUTO_NUMBER_RANGES 区间' },
 
-  { endpoint: '/assistant/config', gate: 'none', regAt: 2099, endAt: 2129,
+  { endpoint: '/assistant/config', gate: 'none', regAt: 2106, endAt: 2136,
     writeAt: [
-      { file: 'api.js', line: 2103, kind: 'endpoint' }, // 清空支
-      { file: 'api.js', line: 2118, kind: 'endpoint' }, // 收窄后 patch
+      { file: 'api.js', line: 2110, kind: 'endpoint' }, // 清空支
+      { file: 'api.js', line: 2125, kind: 'endpoint' }, // 收窄后 patch
     ],
-    reason: '免手术门:写 assistant.baseUrl/model(api.js:2103 清空支 / 2118 收窄支);端点内双键窄口 + ^https?:// 正则' },
+    reason: '免手术门:写 assistant.baseUrl/model(api.js:2110 清空支 / 2125 收窄支);端点内双键窄口 + ^https?:// 正则' },
 
   // ── §1.3 行 20/21:rc.4 两个新端点(M21-7 / M21-4 落地后各登记一行) ────────────────────────
-  { endpoint: '/mode/effort', gate: 'confirm', regAt: 2277, endAt: 2340,
-    writeAt: { file: 'api.js', line: 2319, kind: 'endpoint' },
-    reason: 'rc.4 新端点(M21-7):轻确认 + 仅本机;不带 confirmEffort ⇒ 200 confirmation-required + applied:none + 0 写;带 true ⇒ 只写 mode.mapping.<mode>.effort(api.js:2319);不过手术门、不进 surgery-*.jsonl' },
+  { endpoint: '/mode/effort', gate: 'confirm', regAt: 2284, endAt: 2347,
+    writeAt: { file: 'api.js', line: 2326, kind: 'endpoint' },
+    reason: 'rc.4 新端点(M21-7):轻确认 + 仅本机;不带 confirmEffort ⇒ 200 confirmation-required + applied:none + 0 写;带 true ⇒ 只写 mode.mapping.<mode>.effort(api.js:2326);不过手术门、不进 surgery-*.jsonl' },
 
-  { endpoint: '/model/background', gate: 'local', regAt: 2654, endAt: 2692,
-    writeAt: { file: 'api.js', line: 2688, kind: 'endpoint' },
-    reason: 'rc.4 新端点(M21-4):仅本机 + 类型校验(只收 string)+ 拒 __proto__/constructor/prototype;写 model.background.{provider,model}(api.js:2688);不过手术门' },
+  { endpoint: '/model/background', gate: 'local', regAt: 2689, endAt: 2727,
+    writeAt: { file: 'api.js', line: 2723, kind: 'endpoint' },
+    reason: 'rc.4 新端点(M21-4):仅本机 + 类型校验(只收 string)+ 拒 __proto__/constructor/prototype;写 model.background.{provider,model}(api.js:2723);不过手术门' },
+
+  { endpoint: '/toolmask', gate: 'none', regAt: 2476, endAt: 2491,
+    writeAt: { file: 'api.js', line: 2487, kind: 'endpoint' },
+    reason: '免手术门：只写 tools.maskByMode，决定各模式摆出哪些工具，不改变人格身份，与 /auto、/inject 同类' },
 ];
 
 // ── 口径常量(断言读这里,不许散落) ─────────────────────────────────────────────────────────
-export const EXPECTED_ROWS = 21;                      // 登记后 21(rc.4 前 19 不作基数)
-export const EXPECTED_ENDPOINTS = 20;                 // 登记后 20(登记前 18)
+export const EXPECTED_ROWS = 22;                      // 2.1：登记 /toolmask，新增一行
+export const EXPECTED_ENDPOINTS = 21;                 // /toolmask 是新增端点，不是已有端点的另一半
 export const EXPECTED_GATE_CALLS = 14;                // `if (!gateSurgery(` 非注释
 export const NULL_WRITE_WHITELIST = ['/persona/check', '/persona/genesis'];
 export const HELPER_WRITE_FILES = ['rules.js', 'suggestions.js', 'mode.js'];
@@ -242,12 +246,12 @@ export function runAssertions({ sources, faces }) {
 
   // ── E1 长度 ─────────────────────────────────────────────────────────────────────────────
   chk('E1', faces.length === EXPECTED_ROWS,
-    `SETTINGS_WRITE_FACES 长度 === 21(**登记后 21**:M21-4/M21-7 各 +1 行;rc.4 前的 19 不是断言基数),实际 ${faces.length}`);
+    `SETTINGS_WRITE_FACES 长度 === 22(2.1 新增 /toolmask 一行),实际 ${faces.length}`);
 
   // ── E2 去重端点 ─────────────────────────────────────────────────────────────────────────
   const endpoints = new Set(faces.map((f) => f.endpoint));
   chk('E2', endpoints.size === EXPECTED_ENDPOINTS,
-    `去重端点 === 20(**登记后 20**;登记前 18),实际 ${endpoints.size}`);
+    `去重端点 === 21(/toolmask 是独立端点),实际 ${endpoints.size}`);
 
   // ── E3 regAt/endAt 与现树实测逐字相等 ───────────────────────────────────────────────────
   for (const f of faces) {
@@ -269,7 +273,7 @@ export function runAssertions({ sources, faces }) {
     }
   }
 
-  // ── E5 endpoint 类写点唯一(api.js:3676 只许挂在 /suggestions/apply) ────────────────────
+  // ── E5 endpoint 类写点唯一(api.js:3739 只许挂在 /suggestions/apply) ────────────────────
   const seen = new Map();
   for (const f of faces) {
     for (const p of pointsOf(f)) {
@@ -280,7 +284,7 @@ export function runAssertions({ sources, faces }) {
       else seen.set(key, owner);
     }
   }
-  chk('E5', seen.size === 14, `endpoint 类写点唯一性已逐条判(现树 endpoint 类写点 === 14 条 api.js 写点,各 1 次;实际 ${seen.size})`);
+  chk('E5', seen.size === 15, `endpoint 类写点唯一性已逐条判(现树 endpoint 类写点 === 15 条 api.js 写点,各 1 次;实际 ${seen.size})`);
 
   // ── E6 writeAt:null 白名单 ─────────────────────────────────────────────────────────────
   const nullFaces = faces.filter((f) => f.writeAt == null).map((f) => f.endpoint).sort();
@@ -367,8 +371,8 @@ export function runAssertions({ sources, faces }) {
 
   // ── E12 双向补集 A:直写 settings 的 api.js handler 全部登记,且写行集合相等 ───────────────
   const writableHandlers = routes.filter((r) => apiWriteLines.some((l) => inHandler(l, r)));
-  chk('E12', writableHandlers.length === 12,
-    `api.js 里"直写 settings 的 handler" === 12(§1.3:12 条 api.js 真调用),实际 ${writableHandlers.length}:${JSON.stringify(writableHandlers.map((r) => r.path))}`);
+  chk('E12', writableHandlers.length === 13,
+    `api.js 里"直写 settings 的 handler" === 13(新增 /toolmask 直写 handler),实际 ${writableHandlers.length}:${JSON.stringify(writableHandlers.map((r) => r.path))}`);
   for (const r of writableHandlers) {
     const rows = faces.filter((f) => f.endpoint === r.path);
     if (!rows.length) {
@@ -434,9 +438,9 @@ export function runAssertions({ sources, faces }) {
 // ═══════════════════════════════════════════════════════════════════════════════════════════
 // 变异(每条都给"期望变红"的断言码;跑红 = 断言组不是恒真)
 // ═══════════════════════════════════════════════════════════════════════════════════════════
-const SUGGESTIONS_WRITE_LINE = 3676;   // /suggestions/apply 的 api.js 写点(ALIGN-v7 的 3454 在本树 = 3676)
-const GENESIS_GATE_LINE = 3545;        // /persona/genesis 的门行(= ALIGN-v7 的 3323)
-const GENESIS_END_AT = 3586;           // /persona/genesis 的 endAt(= ALIGN-v7 的 3364)
+const SUGGESTIONS_WRITE_LINE = 3739;   // /suggestions/apply 的 api.js 写点(ALIGN-v7 的 3454 在本树 = 3739)
+const GENESIS_GATE_LINE = 3608;        // /persona/genesis 的门行(= ALIGN-v7 的 3323)
+const GENESIS_END_AT = 3649;           // /persona/genesis 的 endAt(= ALIGN-v7 的 3364)
 
 export const MUTATIONS = {
   // MUT-A1:把会话半边的 gateSurgery 加回(ALIGN-v2 §F = "api.js:2207 门加回")
@@ -453,7 +457,7 @@ export const MUTATIONS = {
   // MUT-A2 已删除：M24b 起全局半边不再有 readIsLocal 判据；本机/远端都能切。保留此注记，避免旧变异复活。
   // 删一条枚举项
   'MUT-DROP': {
-    desc: '从枚举表删掉 /import 一行(长度 21 → 20)',
+    desc: '从枚举表删掉 /import 一行(长度 22 → 21)',
     expect: ['E1', 'E2', 'E12'],
     apply(env) {
       env.faces = env.faces.filter((f) => f.endpoint !== '/import');
@@ -477,7 +481,7 @@ export const MUTATIONS = {
   },
   // 反例:把 /suggestions/apply 的 api.js 写点挂回 /persona/genesis
   'MUT-3454': {
-    desc: `把 api.js:${SUGGESTIONS_WRITE_LINE} 挂回 /persona/genesis(ALIGN-v7 的 3454/3364;本树 3676/3586)`,
+    desc: `把 api.js:${SUGGESTIONS_WRITE_LINE} 挂回 /persona/genesis(ALIGN-v7 的 3454/3364;本树 3739/3649)`,
     expect: ['E7', 'E12'],
     apply(env) {
       const g = env.faces.find((f) => f.endpoint === '/persona/genesis');
@@ -493,7 +497,7 @@ export { findRoot, SUGGESTIONS_WRITE_LINE, GENESIS_GATE_LINE, GENESIS_END_AT };
 // CLI
 // ═══════════════════════════════════════════════════════════════════════════════════════════
 function printTable(faces) {
-  console.log('\n— SETTINGS_WRITE_FACES(21 行 / 20 端点;行号 = 现树实测) —————————————————————');
+  console.log('\n— SETTINGS_WRITE_FACES(22 行 / 21 端点;行号 = 现树实测) —————————————————————');
   console.log('  #  endpoint                          gate      regAt..endAt    写点');
   faces.forEach((f, i) => {
     const pts = f.writeAt == null

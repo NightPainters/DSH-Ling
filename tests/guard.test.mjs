@@ -662,9 +662,15 @@ check(!/settings\.update\(\{ persona: p, styles: st \}\)/.test(apiSrc), '/import
 //    · 删掉了端点 ⇒ 从数组里删掉;**数与列表必须同批改**(否则数字与列表会互相说谎)。
 // 判据来源:`plans\AUDIT-dsh-ling-1.5.3-端点写面-未进POST_ONLY.md`(逐条读过 handler 的那份审计)。
 {
-  const POST_ONLY_ROUTES_TOTAL = 96;   // 已注册端点数(disposers.push(register('…')));88 → 90 = 1.7 导入通道两条(2026-10-10);90 → 91 = 浏览面 /library/browse 一条(2026-10-13,纯读);91 → 92 = 结论层只读面 /deep/items 一条(B 档,2026-10-15,纯读);92 → 93 = 后台行为开关 /auto 一条(2026-10-16,**双方法**:GET 读生效值 / POST 写 settings.auto ⇒ 不进差集);93 → 94 = 注入面开关 /inject 一条(1.7.3,**双方法**:GET 读生效值 / POST 写 settings.inject ⇒ 不进差集);94 → 95 = 后台模型 /model/background 一条(rc.4/M21-4,**双方法**:GET 读生效值 / POST 写 settings.model.background ⇒ 不进差集;读半边同时进 api.js 的 DUAL_METHOD_READ_PATHS);95 → 96 = 档位写面 /mode/effort 一条(rc.4/M21-7,**双方法**:GET 读当前档位 / POST 轻确认后只写 mode.mapping.<mode>.effort ⇒ 不进差集;读半边同时进 api.js 的 DUAL_METHOD_READ_PATHS)⇒ rc.4 两个新端点**合计** 94 → 96(95 是 M21-4 单独落地时的**中间态实测值**,交接指令"改成 96"已由 M21-7 执行,见 _crew/reports/m21-7/report.md)
-  const POST_ONLY_SET_SIZE = 65;   // POST_ONLY 集合条数;59 → 61 = 1.7 导入通道两条(两条都**是写面** ⇒ 差集不变);61 → 62 = /auto(它的**写半边**只许 POST ⇒ 进表;读半边另见 api.js 的 `DUAL_METHOD_READ_PATHS` —— 那张表只为它放行 GET,否则读半边会被这道闸 405 掉);62 → 63 = /inject(与 /auto 完全同形:写 `settings.inject` 只许 POST,读半边同在 `DUAL_METHOD_READ_PATHS` 里);63 → 64 = /model/background 的**写半边**(rc.4/M21-4,与 /auto、/inject 完全同形:写 `settings.model.background` 只许 POST,读半边同在 `DUAL_METHOD_READ_PATHS` 里);64 → 65 = /mode/effort 的**写半边**(rc.4/M21-7,同形:写 `settings.mode.mapping.<mode>.effort` 只许 POST,读半边同在 `DUAL_METHOD_READ_PATHS` 里)⇒ rc.4 两个新端点**合计** 63 → 65(64 是 M21-4 单独落地时的**中间态实测值**,交接指令"改成 65"已由 M21-7 执行)
-  const POST_ONLY_DIFF_SNAPSHOT = [
+  const POST_ONLY_ROUTES_TOTAL = 98;   // 已注册端点数(disposers.push(register('…')));88 → 90 = 1.7 导入通道两条(2026-10-10);90 → 91 = 浏览面 /library/browse 一条(2026-10-13,纯读);91 → 92 = 结论层只读面 /deep/items 一条(B 档,2026-10-15,纯读);92 → 93 = 后台行为开关 /auto 一条(2026-10-16,**双方法**:GET 读生效值 / POST 写 settings.auto ⇒ 不进差集);93 → 94 = 注入面开关 /inject 一条(1.7.3,**双方法**:GET 读生效值 / POST 写 settings.inject ⇒ 不进差集);94 → 95 = 后台模型 /model/background 一条(rc.4/M21-4,**双方法**:GET 读生效值 / POST 写 settings.model.background ⇒ 不进差集;读半边同时进 api.js 的 DUAL_METHOD_READ_PATHS);95 → 96 = 档位写面 /mode/effort 一条(rc.4/M21-7,**双方法**:GET 读当前档位 / POST 轻确认后只写 mode.mapping.<mode>.effort ⇒ 不进差集;读半边同时进 api.js 的 DUAL_METHOD_READ_PATHS)⇒ rc.4 两个新端点**合计** 94 → 96(95 是 M21-4 单独落地时的**中间态实测值**,交接指令"改成 96"已由 M21-7 执行,见 _crew/reports/m21-7/report.md)
+  const POST_ONLY_SET_SIZE = 67;   // POST_ONLY 集合条数;59 → 61 = 1.7 导入通道两条(两条都**是写面** ⇒ 差集不变);61 → 62 = /auto(它的**写半边**只许 POST ⇒ 进表;读半边另见 api.js 的 `DUAL_METHOD_READ_PATHS` —— 那张表只为它放行 GET,否则读半边会被这道闸 405 掉);62 → 63 = /inject(与 /auto 完全同形:写 `settings.inject` 只许 POST,读半边同在 `DUAL_METHOD_READ_PATHS` 里);63 → 64 = /model/background 的**写半边**(rc.4/M21-4,与 /auto、/inject 完全同形:写 `settings.model.background` 只许 POST,读半边同在 `DUAL_METHOD_READ_PATHS` 里);64 → 65 = /mode/effort 的**写半边**(rc.4/M21-7,同形:写 `settings.mode.mapping.<mode>.effort` 只许 POST,读半边同在 `DUAL_METHOD_READ_PATHS` 里)⇒ rc.4 两个新端点**合计** 63 → 65(64 是 M21-4 单独落地时的**中间态实测值**,交接指令"改成 65"已由 M21-7 执行)
+  // ── 2.1 增量(2026-12-02)────────────────────────────────────────────────────────────
+// 端点数 96 → 98、POST_ONLY 65 → 67,**差集快照不变(仍 31 条)**。两条新端点都进了 POST_ONLY:
+//   · A5 `/deep/pin`(结论层置顶/取消置顶) —— 纯写面,必须进 POST_ONLY;
+//   · `/toolmask`(按模式紧缩工具面的开关) —— 双方法:写半边 `settings.tools.maskByMode` 只许 POST ⇒ 进 POST_ONLY,
+//     读半边由 api.js 的 `DUAL_METHOD_READ_PATHS` 放行(GET 读生效值),故**不进差集**。
+// 这与 `/auto` / `/inject` / `/mode/effort` / `/model/background` 完全同形,不是特例。
+const POST_ONLY_DIFF_SNAPSHOT = [
     '/surgery/events',            // 事后日志(读手术门留痕),GET 不写
     '/health',
     '/memories/sources',

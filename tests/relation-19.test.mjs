@@ -234,9 +234,9 @@ const fire = (path, body, method = 'POST') => {
   const req = new EventEmitter();
   req.url = path; req.method = method;
   req.headers = { ...LOCAL_HEADERS };
-  const out = { status: 0, body: null };
+  const out = { status: 0, body: null, headers: {} };
   const res = {
-    setHeader() {},
+    setHeader(k, v) { out.headers[k.toLowerCase()] = String(v); },
     end(payload) {
       out.status = this.statusCode;
       try { out.body = JSON.parse(String(payload ?? '{}')); } catch { out.body = null; }
@@ -381,6 +381,27 @@ section('7 · GET /export 的三个条件段开关端到端可达(16 表覆盖�
     '★7.7 只开 includeForgotten ⇒ 只有 forgotten 段');
   check(expAll.body && expAll.body.manifest && expAll.body.manifest.includeRaw === true,
     '★7.7 三开 ⇒ includeRaw 也必须是 true(三个方向都断言,不只 snapshots/forgotten)');
+}
+
+// A-03/A-09：直接调用已注册 handler，不起服务。
+{
+  const bid = db.createBranch({ name: '分页' });
+  for (let i = 0; i < 301; i++) {
+    const cid = 'page-' + String(i).padStart(3, '0');
+    db.upsertOverview({ source: 'dsh', conv_id: cid, title: '分页', overview_ok: true });
+    db.setSessionBranch(cid, bid);
+  }
+  const page = async query => (await call('/branch/members?id=' + encodeURIComponent(bid) + query, undefined, 'GET')).body;
+  const zero = await page('&limit=0');
+  check(zero.count === 0 && zero.members.length === 0 && zero.total === 301 && zero.hasMore && zero.nextOffset === 0, 'A-09 显式零条不消费成员');
+  const first = await page('');
+  const last = await page('&offset=' + first.nextOffset);
+  check(first.count === 300 && first.nextOffset === 300 && last.total === 301 && last.count === 1 && last.members[0].convId === 'page-300' && !last.hasMore && last.nextOffset === null, 'A-09 缺省 300，续取直到末页');
+  for (const oversized of [false, true]) {
+    if (oversized) db.db.prepare('UPDATE conv_overview SET summary=? WHERE conv_id=?').run('界'.repeat(1400000), 'page-000');
+    const r = await call('/export', undefined, 'GET');
+    check(r.status === 200 && r.body.format === 'dsh-ling-memory' && r.headers['x-dsh-ling-export-bytes'] === String(Buffer.byteLength(JSON.stringify({ bundle: r.body }))) && r.headers['x-dsh-ling-restore-limit'] === String(4 * 1024 * 1024) && r.headers['x-dsh-ling-restorable'] === String(!oversized), 'A-03 无原文附件仍可下载，恢复头反映真实请求字节 oversized=' + oversized);
+  }
 }
 
 // ── 收尾 ──────────────────────────────────────────────────────────────────────────────

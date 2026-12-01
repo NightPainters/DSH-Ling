@@ -127,7 +127,8 @@ const upsert = db.prepare(`
      heat, importance, last_hit_at, hit_count, overview_ok, origin)
   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
   ON CONFLICT(source, conv_id) DO UPDATE SET
-    title=excluded.title, updated_at=excluded.updated_at, domain_tags=excluded.domain_tags,
+    title=CASE WHEN conv_overview.title_locked=1 THEN conv_overview.title ELSE excluded.title END,
+    updated_at=excluded.updated_at, domain_tags=excluded.domain_tags,
     category=excluded.category, keywords=excluded.keywords, summary=excluded.summary,
     overview_ok=excluded.overview_ok, origin=excluded.origin
 `);

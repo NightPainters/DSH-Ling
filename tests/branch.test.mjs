@@ -622,7 +622,7 @@ for (const p of postOnlyNow) {
     // ── 渠道判据的**单一来源**源码护栏:各读面与两个"本机"写面都必须走同一个 `readIsLocal` ──
     //   M24b 起 `/mode/toggle` 全局半边**不再**走本机判据(远端允许),第 6 处调用已移除。
     const apiSrc79 = readFileSync(join(root, 'lib/host/api.js'), 'utf8');
-    check(/const readIsLocal = \(req\) => isLocalSurgeryRequest\(req\?\.headers\);/.test(apiSrc79),
+    check(/const readIsLocal = \(req\) => isLocalSurgeryRequest\(req\?\.headers, req\);/.test(apiSrc79),
       '7.9 护栏:渠道判据 = surgery.js 的 isLocalSurgeryRequest(「无代理头 **且** 带 UA」),'
       + '与守卫⑤ / surgery-local-only 同源 —— 不是在 api.js 里另写一份 IP / UA 判断');
     check((apiSrc79.match(/readIsLocal\(/g) || []).length === 5 && /const readIsLocal = \(req\) =>/.test(apiSrc79),
@@ -633,7 +633,7 @@ for (const p of postOnlyNow) {
     //   只钉"两条都在",不钉实现细节:改写成等价写法(如拆成两个函数)时这两条仍应为真,
     //   而**删掉任意一条**必红 —— 那正是要拦的"优化"。
     const sSrc79 = readFileSync(join(root, 'lib/host/surgery.js'), 'utf8');
-    check(/realPeerAddress\(headers\) !== undefined\) return false/.test(sSrc79),
+    check(/export function isLocalSurgeryRequest\(headers, req\) \{\s*(?:\/\/[^\n]*\n\s*)?const peer = req\?\.socket\?\.remoteAddress;\s*if \(peer != null && peer !== '' && !isLoopbackPeer\(peer\)\) return false;\s*if \(realPeerAddress\(headers\) !== undefined\) return false/.test(sSrc79),
       '7.9 护栏:判据第①条(代理头)在位 —— 公网直连时 nginx 追加的 XFF 是全链最可靠的一道,不许删');
     //   ⚠️ 第②条**必须整段一起匹配**(2026-10-01 晚 · 双向验证时抓到的假绿):
     //      只钉 `headerOf(headers, 'user-agent')` 与 `ua.trim() !== ''` 两个**片段**时,

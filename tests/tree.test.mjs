@@ -1,5 +1,7 @@
 // 记忆树(D9-b)单元测试:主脉 / 并脉(防环) / 连边 / 矛盾标记层(未复盘 → 以最新为准)
 // 核心不变量:任何树操作与矛盾标记都**不改写任何一条记忆的内容**。
+import './r17-branch-override.fixture.mjs';
+import './r18-overview-pages.fixture.mjs';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { mkdtempSync } from 'node:fs';

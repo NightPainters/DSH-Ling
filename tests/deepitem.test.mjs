@@ -89,9 +89,20 @@ eq(m.supersedeDeepItem('di:nope', a3.id).reason, 'not-found', 'E6:取代不存�
 
 eq(m.bumpDeepHit(a3.id).ok, true, 'E6:bumpDeepHit 成功');
 eq(Number(m.deepItemById(a3.id).hit_count), 1, 'E6:加固 +1(⚠️ 只应由"真被采用"调用)');
-m.setDeepPinned(a3.id, true);
+const pin = m.setDeepPinned(a3.id);
+check(pin.ok && pin.id === a3.id && pin.pinned === 1, 'A5:缺省 pin 即置顶并返回实际状态');
+eq(m.listDeepItems()[0].pinned, 1, 'A5:列表同步显示已置顶');
 eq(Number(m.deepItemById(a3.id).pinned), 1, 'E6:置顶写入');
 eq(m.listDeepItems()[0].id, a3.id, 'E6:排面按 置顶 → 加固 → 新(置顶的排最前)');
+eq(m.setDeepPinned(a3.id, false).pinned, 0, 'A5:可取消置顶');
+eq(m.deepItemById(a3.id).pinned, 0, 'A5:单条查询显示已取消');
+eq(m.listDeepItems().find((r) => r.id === a3.id).pinned, 0, 'A5:列表同步显示已取消');
+for (const id of ['', 'not-di', 'di:test-1']) {
+  const bad = m.setDeepPinned(id);
+  check(!bad.ok && bad.reason === 'invalid-id', 'A5:非法 id 拒绝: ' + id);
+}
+eq(m.setDeepPinned('di:00000000-0000-4000-8000-000000000000').reason, 'not-found', 'A5:合法但不存在的 id 可区分');
+eq(m.setDeepPinned(a3.id, 'false').reason, 'invalid-pin', 'A5:不把字符串误当置顶');
 check(m.deepItemCount() >= 3, 'E6:deepItemCount 计数');
 eq(m.listDeepItems({ kind: 'commitment' }).every((r) => r.kind === 'commitment'), true, 'E6:按 kind 过滤');
 
@@ -123,6 +134,22 @@ m.supersedeDeepItem(victim.id, succ.id);
 eq(String(m.deepItemById(victim.id).superseded_by), String(succ.id),
   'E8:作废之后**仍可被取代**(哨兵不是"永久锁死",留痕可继续推进)');
 eq(m.deepRetiredCount(), rBefore + 1, 'E8:retired 计数把"取代"与"作废"都算进去(两者都是"不再挑")');
+
+section('A6) 只标在役且缺原文区间的条目');
+{
+  const text = '山'.repeat(39) + '🌲后记';
+  const no = m.addDeepItem({ kind: 'fact', text, convId: 'seq-test' });
+  const yes = m.addDeepItem({ kind: 'fact', text: '有区间', convId: 'seq-test', seqFrom: 1, seqTo: 2 });
+  const panel = () => m.deepPanelItems(m.listDeepItems({ convId: 'seq-test', includeSuperseded: true }));
+  const { items, missingSeq } = panel();
+  eq(items.find((r) => r.id === yes.id).needsSeq, false, 'A6:有区间不标记');
+  eq(items.find((r) => r.id === no.id).needsSeq, true, 'A6:无区间标记');
+  eq(missingSeq.find((r) => r.id === no.id)?.preview, '山'.repeat(39) + '🌲', 'A6:清单只返回前 40 字');
+  m.retractDeepItem(no.id);
+  const retired = panel();
+  eq(retired.items.find((r) => r.id === no.id).needsSeq, false, 'A6:退役即移除标记');
+  check(!retired.missingSeq.some((r) => r.id === no.id), 'A6:退役不计入全库清单');
+}
 
 // 7) **老库迁移**:v16 结构(deep_item 已存在、但没有 durability 列)⇒ 重开必须自愈。
 //   ⚠️ 这条专打 2026-10-04 那个只在「老库 + 新代码」下才炸的 bug:当时把

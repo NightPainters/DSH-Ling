@@ -118,6 +118,7 @@ const check = (c, m) => { if (!c) { ok = false; console.log('✗', m); } };
     seq_from INTEGER, seq_to INTEGER, src TEXT, hit_count INTEGER DEFAULT 0, pinned INTEGER DEFAULT 0,
     superseded_by TEXT DEFAULT '', origin TEXT DEFAULT 'auto', branch_id TEXT DEFAULT '',
     created_at TEXT DEFAULT (datetime('now')), updated_at TEXT DEFAULT '')`);
+  db.exec('CREATE TABLE forgotten (source TEXT, conv_id TEXT, PRIMARY KEY(source,conv_id))');
   const ins = db.prepare('INSERT INTO deep_item (id,kind,text,conv_id,seq_from,seq_to,src,superseded_by,hit_count,pinned,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)');
   ins.run('di:1', '承诺', '器灵汇报必须基于自己实测的凭据', 'conv-a', 10, 12, 'dsh', '', 0, 0, '2026-10-04 01:00:00');
   ins.run('di:2', '偏好', '用户的原则：不投资股市、不盯盘', 'conv-b', 3, 3, 'dsh', '', 0, 0, '2026-10-04 02:00:00');
@@ -134,6 +135,9 @@ const check = (c, m) => { if (!c) { ok = false; console.log('✗', m); } };
   check(searchDeepItems(mem, '凭据', 0).length === 1, 'limit=0 退回默认而不是 0 条');
   check(searchDeepItems(mem, '%').length === 0, 'LIKE 通配符被剥掉(不误命中全部)');
   check(searchDeepItems(mem, '凭据', 99999).length === 1, '超大 limit 被夹取后仍正确');
+  db.prepare('INSERT INTO forgotten VALUES (?,?)').run('dsh', 'conv-a');
+  check(searchDeepItems(mem, '凭据').length === 0, 'A-02：被遗忘会话的深层条目不可检索');
+  check(searchDeepItems(mem, '记忆树').length === 1, '异源同 ID 的条目不受影响');
   db.close();
   // 渲染:条目段必须出现、且两种命中能同屏
   const onlyDeep = renderSearch({
@@ -271,8 +275,9 @@ const check = (c, m) => { if (!c) { ok = false; console.log('✗', m); } };
 {
   const { DatabaseSync } = await import('node:sqlite');
   const db = new DatabaseSync(':memory:');
-  db.exec('CREATE TABLE dsh_turns_raw (session_id TEXT, seq INTEGER, role TEXT, ts TEXT, text TEXT)');
-  const ins = db.prepare('INSERT INTO dsh_turns_raw VALUES (?,?,?,?,?)');
+  db.exec(`CREATE TABLE forgotten (source TEXT, conv_id TEXT, PRIMARY KEY(source,conv_id));
+    CREATE TABLE dsh_turns_raw (session_id TEXT, seq INTEGER, role TEXT, ts TEXT, text TEXT, source TEXT)`);
+  const ins = db.prepare('INSERT INTO dsh_turns_raw (session_id,seq,role,ts,text) VALUES (?,?,?,?,?)');
   ins.run('me', 1, 'user', '2026-10-05 20:00:00', '我在本会话说的检索');
   ins.run('me', 2, 'assistant', '2026-10-05 20:01:00', '本会话的另一句检索');
   ins.run('old', 5, 'user', '2026-09-01 10:00:00', '当年说过的检索');
@@ -310,6 +315,18 @@ const check = (c, m) => { if (!c) { ok = false; console.log('✗', m); } };
   });
   check(/本机库内原文层/.test(onlyDeep), '★ 只有条目时也要标原文来源(否则默认路的覆盖范围无人知晓)');
   check(/另有 3 轮/.test(onlyDeep), '只有条目时"已排除 N 轮"照样要说');
+  ins.run('me', 3, 'user', '2026-10-05 20:02:00', '检索 独有暗号');
+  const page = (includeSelf = false) => searchLocalTurns(mem, '检索', 3, { selfId: 'me', includeSelf });
+  check(page().rows[0]?.conv === 'old' && page().selfExcluded === 3, 'A-07：三条自身命中不得挤掉较旧会话');
+  const full = page(true);
+  check(full.rows.length === 3 && full.rows.every(r => r.isSelf) && full.hasMore, 'includeSelf：三条自身命中可见，第四条只用来判更多');
+  const empty = searchLocalTurns(mem, '独有暗号', 3, { selfId: 'me' });
+  check(renderSearch({ ok: true, local: true, ...empty }).includes('另有 1 轮'), '全排除时回执仍报已知数量');
+  db.prepare('INSERT INTO forgotten VALUES (?,?)').run('dsh', 'old');
+  const exact = page(true);
+  check(!exact.hasMore && !renderSearch({ ok: true, local: true, rows: exact.rows, hasMore: true }).includes('还有更多'), '恰好满页不报更多');
+  db.prepare('INSERT INTO forgotten VALUES (?,?)').run('dsh', 'me');
+  check(searchLocalTurns(mem, '独有暗号', 3, { selfId: 'another' }).rows.length === 0, 'A-02：别的会话不能按特有词找到遗忘原文');
   db.close();
 }
 
@@ -324,6 +341,7 @@ const check = (c, m) => { if (!c) { ok = false; console.log('✗', m); } };
     seq_from INTEGER DEFAULT 0, seq_to INTEGER DEFAULT 0,
     pinned INTEGER DEFAULT 0, hit_count INTEGER DEFAULT 0,
     superseded_by TEXT DEFAULT '', created_at TEXT, at TEXT)`);
+  db.exec('CREATE TABLE forgotten (source TEXT, conv_id TEXT, PRIMARY KEY(source,conv_id))');
   const ins = db.prepare('INSERT INTO deep_item (id,kind,text,conv_id,src,created_at,at) VALUES (?,?,?,?,?,?,?)');
   ins.run('d1', '纪律', '正文里没有那个类目词', 'c1', 'vein', '2026-10-06', '2026-10-06');
   ins.run('d2', '事实', '正文里没有那个类目词', 'c1', 'vein', '2026-10-06', '2026-10-06');

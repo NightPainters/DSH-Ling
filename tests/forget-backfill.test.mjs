@@ -1,3 +1,4 @@
+import './r16-summary-restore.fixture.mjs';
 // 第 34 套:归档 / 遗忘 / 回灌(J2 · 1.5.1 红蓝对抗 B-33 —— 全项目最危险的"零覆盖裸区")
 //
 // 为什么单独成一套:这三个操作是**仅有的会丢弃或改写主人真实记忆**的动作,而 1.5.0 之前
@@ -27,7 +28,7 @@ const imp = (p) => import(pathToFileURL(join(root, p)).href);
 const { MemoryStore } = await imp('lib/host/memory.js');
 const { archiveBefore, listArchives, readArchive, archiveRootOf } = await imp('lib/host/archive.js');
 const { selectL1 } = await imp('lib/host/l1.js');
-const { registerLingTools, TOOL_MEMORY_FORGET, TOOL_MEMORY_BACKFILL } = await imp('lib/host/tools.js');
+const { registerLingTools, TOOL_MEMORY_FORGET, TOOL_MEMORY_BACKFILL, MEMORY_BACKFILL_SPEC } = await imp('lib/host/tools.js');
 
 let ok = true;
 const check = (c, m) => { if (!c) { ok = false; console.log('✗', m); } };
@@ -310,6 +311,15 @@ check(withSummary.empty === false, '有正文的概述 ⇒ 不算 empty(归档�
 
   mem2.db.prepare('DELETE FROM dsh_turns_raw WHERE session_id=?').run('tool-sess-1');
   mem2.deleteOverview('dsh', 'tool-sess-1');
+  mem2.db.exec("CREATE TEMP TRIGGER fail_overview BEFORE INSERT ON conv_overview BEGIN SELECT RAISE(ABORT, 'fixture'); END");
+  const partial = await handlers[TOOL_MEMORY_BACKFILL]({ action: 'restore', name: nm, reason: '故障注入:概述写失败' });
+  const state = { ok: partial.ok, overview: partial.overview, raw: mem2.rawTurnCount('tool-sess-1'),
+    forgotten: mem2.listForgotten().length, logs: mem2.db.prepare("SELECT COUNT(*) n FROM branch_log WHERE action='backfill'").get().n };
+  check(!partial.ok && partial.reason === 'overview-write-failed' && partial.turns === 2 && state.raw === 2 && partial.overview === false && state.forgotten === 1 && state.logs === 0,
+    'R-15 部分恢复不得解遗忘或记成功: ' + JSON.stringify(state));
+  const receipt = MEMORY_BACKFILL_SPEC.output.render({}, partial)[0].text;
+  check(/原文 2 轮已写回/.test(receipt) && /概述.*失败/.test(receipt) && !/库没有变化/.test(receipt), 'R-15 回执须披露原文已写回、概述失败');
+  mem2.db.exec('DROP TRIGGER fail_overview');
   const restored = await handlers[TOOL_MEMORY_BACKFILL]({ action: 'restore', name: nm, reason: '工具链路:灌回去' });
   check(restored.ok === true && restored.action === 'restore' && restored.turns === 2, '工具通道回灌成功');
   check(mem2.rawTurnCount('tool-sess-1') === 2, '原文回来了');

@@ -432,5 +432,16 @@ check(rFoldPlain.folded === 1 && JSON.stringify(rawSrcOf(FOLD_PLAIN)) === '["dsh
   'E3:无冒号 id 的 dsweb 折叠 ⇒ source=dsh(与旧"裸 id = DSH 会话"判据同解),实得 folded=' + rFoldPlain.folded + ' src=' + JSON.stringify(rawSrcOf(FOLD_PLAIN)));
 check(JSON.stringify(rawSrcOf(NS_RAW)) === '["import"]', 'E3:A′ 用例的 import: 侧原文同样记 source=import(实得 ' + JSON.stringify(rawSrcOf(NS_RAW)) + ')');
 
+// A-06：普通重导与折叠入 dsweb 都应保留手改标题，同时刷新关键词。
+for (const source of [IMPORT_SOURCE, 'dsweb']) {
+  const id = 'title-lock-' + source;
+  mem.upsertOverview({ source, conv_id: id, title: '旧源标题', keywords: ['旧词'] });
+  mem.renameTitle(source, id, '手改标题');
+  await applyImportItems(mem, [{ id, title: '新源标题', keywords: ['新词'] }]);
+  const row = mem.db.prepare('SELECT title,title_locked,title_by,keywords FROM conv_overview WHERE source=? AND conv_id=?').get(source, id);
+  check(row.title === '手改标题' && row.title_locked === 1 && row.title_by === 'user', source + '：重导保留手改标题与归属');
+  check(JSON.parse(row.keywords).includes('新词'), source + '：重导刷新关键词');
+}
+
 console.log(ok ? '契约文件导入 全部通过 ✓' : '存在失败 ✗');
 process.exit(ok ? 0 : 1);
