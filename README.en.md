@@ -210,7 +210,7 @@ This is the layer of the plugin that is **unrelated to "Ling's persona" but deci
 - **Strict configuration, nothing registered by default**: the code root used for "our own code" entries and the URL whitelist used for official-documentation entries are both **admin-registered absolute paths / exact URLs**, and both **default to empty** — without registration nothing can be checked, and there is no "it goes online and finds a copy to compare against". Limits (entry 64 KiB, source fetch 2 MiB, selected text 16 KiB and no more than 200 lines, a single check 10 s, concurrency 2, etc.) are **validated at activation**: a bad value **errors loudly**, it is not silently clamped.
 - **Cancellation = did not finish, not an `unknown` certification**: if you disconnect, cancel, or unload the plugin while a check is in flight, that check **writes no check record at all** — neither `ok` / `wrong` **nor `unknown`** — only a single "cancelled" (carrying `cancelled`). "Cancelled" and "finished (even if the conclusion is `unknown`)" must be distinguishable in the ledger: **only checks that ran to completion count as "certified"**.
 - **A remote check does go and fetch from the place you registered**: official-documentation sources go by **HTTPS GET to the exact URL in your whitelist** (no credentials, no redirects, private-network addresses rejected — **and `localhost` / `*.localhost` / `*.local` / `*.internal` are rejected too, with a second validation of the DNS resolution result and of the post-connect `remoteAddress`** (implementation in `lib/host/library-checker.js`: address validation + pinning the resolution result + re-check after connect)). **What exactly goes out has to be stated precisely**: this GET hands **the URL you registered (together with whatever query string it carries)** and **the metadata of an ordinary HTTPS request** (for example the connection source IP visible to the other side, plus the Accept/Accept-Encoding request headers) to that server — in other words, **the other side can see your IP and can see the URL itself**; but it **does not attach** the entry body, memory content, the persona file or any local file. ⚠️ Therefore: **if the URL contains something that should not leave the machine (say a token in the query string), it will be sent** — the whitelist is registered by you, so write it as if it were publicly visible. The whitelist defaults to empty ⇒ by default the library makes no external source fetches at all.
-- **Boundary (honestly)**: the package version in this release is **`2.0.0`**; **for release status, defer to `latest` on npm**. And "not published" **does not equal "not verified"** — the fifth label (library) **passed real-machine acceptance on 2026-10-07 on the existing 3080 setup on this machine** (create / check / retract-with-trace / revoke-dialog all passed), and its implementation and interaction tests also exist in the source and offline tests. Do not mix the two readings. One more boundary to state clearly: **"do not migrate old data from the memory database into the library" does not equal "forbid material from the web-side"** — whether a piece of material may enter the library depends on **whether it has a concrete, accountable source**, not on the channel it came from.
+- **Boundary (honestly)**: the package version in this release is **`2.0.1`**; **for release status, defer to `latest` on npm**. And "not published" **does not equal "not verified"** — the fifth label (library) **passed real-machine acceptance on 2026-10-07 on the existing 3080 setup on this machine** (create / check / retract-with-trace / revoke-dialog all passed), and its implementation and interaction tests also exist in the source and offline tests. Do not mix the two readings. One more boundary to state clearly: **"do not migrate old data from the memory database into the library" does not equal "forbid material from the web-side"** — whether a piece of material may enter the library depends on **whether it has a concrete, accountable source**, not on the channel it came from.
 
 > **Mechanism basis and source evidence** (table structure, the three check states and where each criterion actually lives, where cancellation and error codes fall) is gathered in the "Library: mechanism and source evidence" section of [`DESIGN.md`](./DESIGN.md) — this section says "what the user can feel", that section gives "which line of code".
 
@@ -253,6 +253,16 @@ if (presence) {
 > Prerequisites: **Node ≥ 22.15** (it uses the built-in `node:sqlite` **and** `zstdDecompressSync` from `node:zlib` — both must be in place for it to load; **the 23.x line needs ≥ 23.8**; the exact range is in `engines` in `package.json`) · **DeepSeek Harness** installed and started at least once.
 
 The install entry point is the official CLI's `dsh plugin add` (it forwards to pnpm inside the profile directory and automatically registers this package into the profile's `dsh.profile.bundles` layer list). Pick one of the two paths according to who you are; do not walk both.
+
+> **Desktop (Electron app) users: read this first — do not copy the `--profile web` lines below:**
+>
+> - The desktop app uses the **`desktop` profile**, and that profile is **managed exclusively by the application itself**. Running `dsh plugin --profile desktop …` with the standalone `dsh` from your system PATH is **rejected outright**:
+>   `error: profile "desktop" is managed exclusively by the Electron application`
+> - **The desktop app has no built-in plugin marketplace** — the marketplace is itself a plugin that must be installed separately (e.g. `dsh-plugin`); only after installing it does that page appear. The right way to install your first plugin is **the CLI bundled with the app**, not the `dsh` on PATH:
+>   `<install dir>\resources\runtime\cli\bin\dsh.cmd plugin --profile desktop add @nightpainters/dsh-ling`
+>   The authorization for the `desktop` profile lives in that bundled CLI (verified present in the installer: `resources\runtime\cli\bin\dsh.cmd`).
+> - Installing through a community marketplace (hub) requires **hub ≥ 1.5.2**: earlier versions cannot find the app's bundled CLI and fall back to the `dsh` on PATH, which always fails.
+> - Conversely, `--profile web` installs into the **web profile**, which the desktop app **cannot see** (the two profile directories are independent).
 
 ### A · Install from npm (recommended for ordinary users)
 
@@ -520,7 +530,7 @@ The small-assistant address has three levels of override: **UI config** (Memory 
 
 ### New in 1.7 (the library)
 
-> **The items in this section have been delivered since 1.7 and now ship together with `2.0.0`**: package version `2.0.0`; release status is whatever npm `latest` says. The "library" tab **in the host UI has passed real-machine acceptance** (2026-10-07, see L-11); the "conclusion layer" tab took effect in the real machine with a host restart on **2026-10-15**.
+> **The items in this section have been delivered since 1.7 and now ship together with `2.0.1`**: package version `2.0.1`; release status is whatever npm `latest` says. The "library" tab **in the host UI has passed real-machine acceptance** (2026-10-07, see L-11); the "conclusion layer" tab took effect in the real machine with a host restart on **2026-10-15**.
 
 | # | Spec | Status |
 |---|---|---|
@@ -535,11 +545,11 @@ The small-assistant address has three levels of override: **UI config** (Memory 
 | **L-8** | **The write surface must carry the "observed content digest"** (`content_hash`), rejecting on mismatch — this is against "looking at the old version while editing the new one" | ✅ |
 | **L-9** | **Strict configuration** — code roots and the official-documentation URL whitelist **default to empty** and are registered by an administrator; limits are **validated at activation**, illegal values **error loudly** and are not silently clamped | ✅ |
 | **L-10** | **Cancel = did not finish, no record** — cancelling / disconnecting / unloading while a check is in flight ⇒ **no check record is written at all** this time (neither `ok` / `wrong` **nor `unknown`**); only checks that **ran to completion** (including a conclusion of `unknown`) leave a ledger row | ✅ |
-| **L-11** | **Release status declared honestly** — the package version is **`2.0.0`**; **this release's status is decided by npm `latest`**; the previous version is published on npm; but the "library" tab **has passed real-machine acceptance** (2026-10-07), and the "conclusion layer" tab also took effect in the real machine with the 2026-10-15 restart — **"not released" and "not verified" must be stated separately** | ✅ Real-machine acceptance (2026-10-07) |
+| **L-11** | **Release status declared honestly** — the package version is **`2.0.1`**; **this release's status is decided by npm `latest`**; the previous version is published on npm; but the "library" tab **has passed real-machine acceptance** (2026-10-07), and the "conclusion layer" tab also took effect in the real machine with the 2026-10-15 restart — **"not released" and "not verified" must be stated separately** | ✅ Real-machine acceptance (2026-10-07) |
 
 ### New in 2.0 (presence · self-knowledge · memory anchors · veto · mode and reasoning effort)
 
-> The items in this section ship with `2.0.0`; release status is whatever npm `latest` says.
+> The items in this section ship with `2.0.1`; release status is whatever npm `latest` says.
 
 | # | Spec | Status |
 |---|---|---|
@@ -549,7 +559,7 @@ The small-assistant address has three levels of override: **UI config** (Memory 
 | **N-1** | **One `[自知]` line**: what changed in persona / settings / memory tree / mode since the last utterance; with no change the line does not appear; delivered means consumed | ✅ |
 | **M-1** | **Memory anchor `ling_anchor`**: `add` / `list` / `retract`; `origin='ling'`; does not enter the opening by default; ≤3 per session, ≤200 globally; idempotent on the 4-tuple | ✅ |
 | **T-10** | **`[本场]` / `[跨天]`**: the span of this session and the cross-day boundary; data source `session_meta.started_at`; present from the first turn | ✅ |
-| **T-11** | **Subagents see only `[现在]`**: subagent sessions do not get `[本场]` / `[跨天]` injected | ✅ |
+| **T-11** | **Zero injection into subagents**: Ling contributes nothing to a subagent — none of `[现在]` / `[本场]` / `[跨天]` / `[自知]` appears, and the two skills (`clock`, `memory-index`) stay out of a subagent's skill catalog (since 2026-11-28; the earlier spec was "subagents see only `[现在]`") | ✅ |
 | **U-11** | **Reasoning effort slider**: on the memory and data center overview page, four tiers (power saver / balanced / deep / max); two light confirmations; `lastGood` rollback | ✅ |
 | **U-12** | **Background default model**: in settings you can specify the provider/model used for deep summaries / background advancement; default empty = follow the current selection | ✅ |
 

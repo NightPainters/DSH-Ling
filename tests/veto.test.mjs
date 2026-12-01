@@ -23,6 +23,8 @@ import { tmpdir } from 'node:os';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
+// 2026-11-30:工具执行期闸改为白名单，exec 需带 agent；header:{} 表示 top
+const topExec = { agent: { session: { id: 'fixture-veto', header: {} } } };
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const imp = (p) => import(pathToFileURL(join(root, p)).href);
@@ -431,7 +433,8 @@ const memB = newMem();
   const reg = [];
   registerLingTools({ tools: { register: (s) => { reg.push(s); return () => {}; } } }, { gate: { snapshotIds: () => [] }, memory: memB, settings: unsealed });
   const ruleTool = reg.find((s) => s.name === TOOL_RULE_ADD);
-  const w = await ruleTool.execute({ rule: '先给结论再展开', quote: '以后都先给结论' }, {});
+  // 2026-11-30:工具执行期闸改为白名单，exec 需带 agent；header:{} 表示 top
+  const w = await ruleTool.execute({ rule: '先给结论再展开', quote: '以后都先给结论' }, topExec);
   check(w.ok === false && w.reason === 'veto-pending', '★rule_add 写 hardRules 前查否决状态 ⇒ 被 pending 拦住(实测 ' + J(w.reason) + ')');
   check((unsealed.get().persona.hardRules || []).length === 0, '被拦之后规矩一条没写进去');
   const st = vetoStatusFor(memB, ['habits']);
@@ -546,10 +549,12 @@ const memE = newMem();
   const tool = reg.find((s) => s.name === TOOL_LING_VETO);
   check(!!tool, 'ling_veto 已注册');
   const p = propose(settings, memE, { persona: { pronoun: '你' } });
-  const ap = await tool.execute({ action: 'approve', id: p.id }, {});
+  // 2026-11-30:工具执行期闸改为白名单，exec 需带 agent；header:{} 表示 top
+  const ap = await tool.execute({ action: 'approve', id: p.id }, topExec);
   check(ap.ok === true, '★已定型时 ling_veto 照常可用(不套 sealedRefusal ⇒ 状态机不死锁)');
   const before = J(settings.get().persona);
-  const notFound = await tool.execute({ action: 'veto', id: 'v-missing', reason: '不存在的一条' }, {});
+  // 2026-11-30:工具执行期闸改为白名单，exec 需带 agent；header:{} 表示 top
+  const notFound = await tool.execute({ action: 'veto', id: 'v-missing', reason: '不存在的一条' }, topExec);
   check(notFound.ok === false && notFound.reason === 'not-found', '不存在的 id ⇒ not-found');
   check(J(settings.get().persona) === before, 'ling_veto 全程不写 settings(它的写面只有 kv veto.*)');
   // 参数归一(端点侧唯一来源)

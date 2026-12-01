@@ -149,8 +149,11 @@ try {
   const independentStore = new LibraryStore(join(dir, 'entry-normal', 'library.db'));
   const wiredItem = independentStore.create(itemInput('entry-only-token')).item;
   independentStore.close();
+  // 2026-11-30:工具执行期闸改为白名单，exec 需带 agent；header:{} 表示 top
+  const topExec = { agent: { session: { id: 'fixture-library-runtime', header: {} } } };
   const searchTool = f.specs.get('library_search');
-  eq((await searchTool.execute({ q: 'entry-only-token' }, {})).items[0].id, wiredItem.id);
+  // 2026-11-30:工具执行期闸改为白名单，exec 需带 agent；header:{} 表示 top
+  eq((await searchTool.execute({ q: 'entry-only-token' }, topExec)).items[0].id, wiredItem.id);
   // 1.7.3 U1:子代理**不该**白拿记忆工具(含 branch_edit / deep_item 写面)。
   //   宿主侧无解:`dsh-tools` 的 `own` 层永远可见(`index.js:2987`),restrict 遮不住,
   //   对 scope-local 名下 deny 还会直接抛错 ⇒ 只能在注册期判掉。故这里把 1.7.2 的
@@ -167,8 +170,10 @@ try {
     listener({ agent: { ctx: topCtx, session: { id: 'test-top', header: {} } } });
   }
   eq(topScoped.size, 13, 'U2 反例:顶层会话仍拿满 13 件(含 library 两件 + deep_item B 档)');
-  eq((await topScoped.get('library_search').execute({ q: 'entry-only-token' }, {})).items[0].id, wiredItem.id);
-  eq((await topScoped.get('library_check').execute({ id: wiredItem.id }, {})).state, 'ok');
+  // 2026-11-30:工具执行期闸改为白名单，exec 需带 agent；header:{} 表示 top
+  eq((await topScoped.get('library_search').execute({ q: 'entry-only-token' }, topExec)).items[0].id, wiredItem.id);
+  // 2026-11-30:工具执行期闸改为白名单，exec 需带 agent；header:{} 表示 top
+  eq((await topScoped.get('library_check').execute({ id: wiredItem.id }, topExec)).state, 'ok');
   // fork 必须照常绑(fail-open):它是主人的并行工作线,不是子代理。
   const forkScoped = new Map();
   const forkCtx = { tools: { register(spec) { forkScoped.set(spec.name, spec); return () => forkScoped.delete(spec.name); } } };
@@ -179,7 +184,8 @@ try {
   await f.close();
   eq(f.specs.size, 0); eq(topScoped.size, 0, 'agent tool disposers collected'); eq(forkScoped.size, 0, 'fork disposers collected');
   eq(f.routes.size, 0);
-  eq((await searchTool.execute({ q: 'entry-only-token' }, {})).reason, 'closed');
+  // 2026-11-30:工具执行期闸改为白名单，exec 需带 agent；header:{} 表示 top
+  eq((await searchTool.execute({ q: 'entry-only-token' }, topExec)).reason, 'closed');
 
   // F10(修前这里是:`throws(() => entry.apply({}, {…, library: { codeRoots: ['relative'] } }))` ——
   //   一个写错的 library 键把**整插件**打掉:记忆 / 人格 / 12 件工具一起不加载,连排查面都没有)。
@@ -189,7 +195,8 @@ try {
   eq(badEntry.specs.size, 13, 'F10:library 配置写错时 13 件工具照常注册(没被连坐)');
   yes(badEntry.routes.has('/api/dsh-ling/health'), 'F10:记忆网关路由照常');
   yes(badEntry.sections.length > 0, 'F10:人格/记忆注入段照常');
-  eq((await badEntry.specs.get('library_search').execute({ q: 'x' }, {})).reason, 'library_config_invalid');
+  // 2026-11-30:工具执行期闸改为白名单，exec 需带 agent；header:{} 表示 top
+  eq((await badEntry.specs.get('library_search').execute({ q: 'x' }, topExec)).reason, 'library_config_invalid');
   yes(existsSync(join(badEntryPath, 'memory.db')), 'F10:记忆库照常打开');
   await badEntry.close();
   const degradedPath = join(dir, 'entry-degraded'); mkdirSync(degradedPath);
@@ -197,7 +204,8 @@ try {
   const degraded = fixture(degradedPath);
   eq(degraded.specs.size, 13, 'library failure does not remove memory tools(+ deep_item + ling_veto)');
   yes(degraded.sections.length > 0, 'library failure does not remove memory injection');
-  eq((await degraded.specs.get('library_search').execute({ q: 'x' }, {})).reason, 'library_unavailable');
+  // 2026-11-30:工具执行期闸改为白名单，exec 需带 agent；header:{} 表示 top
+  eq((await degraded.specs.get('library_search').execute({ q: 'x' }, topExec)).reason, 'library_unavailable');
   yes(existsSync(join(degradedPath, 'memory.db')));
   const req = new EventEmitter();
   req.url = '/api/dsh-ling/health'; req.method = 'GET';

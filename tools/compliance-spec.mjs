@@ -181,7 +181,7 @@ export const REQUIRED = [
 //     `function NAME` 声明);写名字换来的是"本文件将来多出的**顶层**出站调用仍要报红"。
 export const OUTBOUND = {
   re: re('fe·tch\\(|no·de:https|no·de:net|ax·ios|un·dici|new ·WebSocket|Event·Source|XMLHttp·Request|https?\\.req·uest'),
-  baseline: 25,
+  baseline: 26,
   whitelist: [
     {
       file: 'lib/client.js',
@@ -222,7 +222,11 @@ export const OUTBOUND = {
       // 2026-10-16 加,逐处定性见上面 23 → 25 那一段:两处一处在 `wireAuto`(注释提到连接池库名,
       // 不是调用点),一处在 `callAuto`(对 `listen(0, '127.0.0.1')` 临时服务发的请求)。
       // 收名字而不是 `(顶层)`:让本文件**顶层**多出来的出站调用照旧报红。
-      fn: ['wireAuto', 'callAuto'],
+      // 2026-12-01 补 `callBg`(基线 25 → 26):它同样是对 `listen(0)` 临时服务发的请求 ——
+      //   `base` 由同文件 `wireBackground` 现场拼出(`http://127.0.0.1:<port>`),该函数注释明写
+      //   "本机回环替身(离线不出网)";与 `callAuto` 同类。上次漏收,导致关①.6 同时报
+      //   F-OUTBOUND-NOT-WHITELISTED 与 F-OUTBOUND-DRIFT 两条红线,实际是同一处。
+      fn: ['wireAuto', 'callAuto', 'callBg'],
       why: '测试桩:起本机 127.0.0.1 的 listen(0) 临时服务,再自己打这个替身(离线不出网);测试不进 npm 包',
     },
   ],

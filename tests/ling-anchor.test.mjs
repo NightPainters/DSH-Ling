@@ -53,7 +53,9 @@ function mount(store) {
 const reg = mount(m);
 const anchor = reg.tool(TOOL_LING_ANCHOR);
 const deepTool = reg.tool(TOOL_DEEP_ITEM);
-const call = (args) => anchor.execute(args, {});
+// 2026-11-30:工具执行期闸改为白名单，exec 需带 agent；header:{} 表示 top
+const topExec = { agent: { session: { id: 'fixture-ling-anchor', header: {} } } };
+const call = (args) => anchor.execute(args, topExec);
 
 // ─────────────────────────────────────────────────────────────────────────────────────
 section('0) 契约面:名字 / 常量 / 说明面与 deep_item 分工');
@@ -229,7 +231,8 @@ section('5) 全局 ≤200:第 201 条拒写(另起一个库,不污染上文的�
 {
   const m2 = new MemoryStore(join(dir, 'quota.db'));
   const g = mount(m2);
-  const call2 = (args) => g.tool(TOOL_LING_ANCHOR).execute(args, {});
+  // 2026-11-30:工具执行期闸改为白名单，exec 需带 agent；header:{} 表示 top
+  const call2 = (args) => g.tool(TOOL_LING_ANCHOR).execute(args, topExec);
   let wrote = 0;
   for (let i = 0; i < ANCHOR_GLOBAL_MAX; i += 1) {
     const r = await call2({ kind: '偏好', text: '全局额度第 ' + (i + 1) + ' 条', convId: 'conv-' + i, seqFrom: 1 });
@@ -252,8 +255,10 @@ section('6) list:只看 origin=ling + 按 convId 过滤 + includeSuperseded');
 {
   const m3 = new MemoryStore(join(dir, 'list.db'));
   const g = mount(m3);
-  const call3 = (args) => g.tool(TOOL_LING_ANCHOR).execute(args, {});
-  const deep3 = (args) => g.tool(TOOL_DEEP_ITEM).execute(args, {});
+  // 2026-11-30:工具执行期闸改为白名单，exec 需带 agent；header:{} 表示 top
+  const call3 = (args) => g.tool(TOOL_LING_ANCHOR).execute(args, topExec);
+  // 2026-11-30:工具执行期闸改为白名单，exec 需带 agent；header:{} 表示 top
+  const deep3 = (args) => g.tool(TOOL_DEEP_ITEM).execute(args, topExec);
   const l1 = await call3({ kind: '偏好', text: '会话 l 的锚', convId: 'sess-l', seqFrom: 1 });
   await call3({ kind: '偏好', text: '会话 m 的锚', convId: 'sess-m', seqFrom: 1 });
   // ⚠️ 这里必须显式给 `seqTo: 9`:deep_item 的 `seqTo` 缺省是 0,而锚缺省 = seqFrom ⇒ 不给就
@@ -311,7 +316,8 @@ section('7) retract:不删行 / 留痕 / already-retired / 只作废自己的锚
   const totalBefore = m.deepItemCount();
   const retiredBefore = m.deepRetiredCount();
   // 不是锚的行不许被 ling_anchor 作废(origin='user' 的主人手写位)
-  const uu = await deepTool.execute({ kind: '偏好', text: '主人手写,别动它', convId: 'sess-v', seqFrom: 2 }, {});
+  // 2026-11-30:工具执行期闸改为白名单，exec 需带 agent；header:{} 表示 top
+  const uu = await deepTool.execute({ kind: '偏好', text: '主人手写,别动它', convId: 'sess-v', seqFrom: 2 }, topExec);
   eq(uu.ok, true, 'A5:deep_item 落一条 origin=user');
   const wrong = await call({ action: 'retract', id: uu.id, reason: '想把主人手写的也作废' });
   eq(wrong.ok, false, 'A5:ling_anchor 拒绝对非 ling 条目动手');
@@ -382,8 +388,10 @@ section('9) 不覆盖 user(M-1):同四元组的 ling 写入不碰 user 行');
 {
   const m5 = new MemoryStore(join(dir, 'user-guard.db'));
   const g = mount(m5);
-  const call5 = (args) => g.tool(TOOL_LING_ANCHOR).execute(args, {});
-  const deep5 = (args) => g.tool(TOOL_DEEP_ITEM).execute(args, {});
+  // 2026-11-30:工具执行期闸改为白名单，exec 需带 agent；header:{} 表示 top
+  const call5 = (args) => g.tool(TOOL_LING_ANCHOR).execute(args, topExec);
+  // 2026-11-30:工具执行期闸改为白名单，exec 需带 agent；header:{} 表示 top
+  const deep5 = (args) => g.tool(TOOL_DEEP_ITEM).execute(args, topExec);
   const T = '主人手写的这条偏好不能被自述锚顶掉';
   const u = await deep5({ kind: '偏好', text: T, convId: 'sess-x', seqFrom: 1, seqTo: 1 });
   eq(u.ok, true, 'M-1:deep_item 先落一条 origin=user(四元组 sess-x/1/1)');

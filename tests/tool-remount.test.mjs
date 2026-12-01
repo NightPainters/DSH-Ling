@@ -49,7 +49,7 @@ function makeAgent(sid) {
     get(name) { return name === 'tools' ? this.tools : undefined; },
     on() { return () => {}; },
   };
-  return { agent: { session: { id: sid }, ctx }, ctx, scoped, calls: () => calls };
+  return { agent: { session: { id: sid, header: {} }, ctx }, ctx, scoped, calls: () => calls };
 }
 
 /** 桩宿主:一次插件装载一个 ctx;tools/webServer/skills/systemPrompt 是桩,agents 可选。 */
@@ -93,7 +93,8 @@ const mount = (host, dataDir) => apply(host.ctx, {
   dataDir, library: { enabled: true }, accessLog: { enabled: false },
   summarizeAuto: false, feedbackAuto: false, deepSummaryAuto: false,
 });
-const searchOf = async (scoped, q = 'probe-only') => scoped.get('library_search').execute({ q }, {});
+// 2026-11-30:工具执行期闸改为白名单，exec 需带 agent；header:{} 表示 top
+const searchOf = async ({ scoped, agent }, q = 'probe-only') => scoped.get('library_search').execute({ q }, { agent });
 
 try {
   // ── 1) 存量 agent 跨卸载/重装:没有 created 事件也要补绑;旧闭包必须已关、新搜索必须可用 ──
@@ -112,13 +113,15 @@ try {
     yes(first.listenerCount(AGENT_TOOL_EVENTS[0]) >= 1, 'agent/created 监听已挂');
     yes(first.listenerCount(AGENT_TOOL_EVENTS[1]) >= 1, 'agent/session-start 监听已挂(旧 cohort 兼容)');
     const oldSearch = survivor.scoped.get('library_search');
-    eq((await oldSearch.execute({ q: 'probe-only' }, {})).ok, true, '首次补绑的工具可用');
+    // 2026-11-30:工具执行期闸改为白名单，exec 需带 agent；header:{} 表示 top
+    eq((await oldSearch.execute({ q: 'probe-only' }, { agent: survivor.agent })).ok, true, '首次补绑的工具可用');
 
     await first.dispose();
     eq(survivor.scoped.size, 0, '卸载撤销 agent 作用域注册(不留持有旧 runtime 的闭包)');
     eq(first.globalTools.size, 0, '卸载撤销全局注册');
     eq(first.routes.size, 0, '卸载释放路由');
-    const dead = await oldSearch.execute({ q: 'probe-only' }, {});
+    // 2026-11-30:工具执行期闸改为白名单，exec 需带 agent；header:{} 表示 top
+    const dead = await oldSearch.execute({ q: 'probe-only' }, { agent: survivor.agent });
     eq(dead.ok, false, '旧闭包指向已关闭的 runtime(所以"留着旧注册"不是选项)');
     eq(dead.reason, 'closed', '旧闭包 reason=closed');
 
@@ -126,7 +129,8 @@ try {
     mount(second, dataDir);                       // 同一个 agent 对象、同一个 ctx,依然没有 created
     eq(second.globalTools.size, 13, '重装:全局 13 件');
     eq(survivor.scoped.size, 13, '重装后存量 agent 被重新补绑');
-    eq((await searchOf(survivor.scoped)).ok, true, '重绑后的搜索走**新** runtime');
+    // 2026-11-30:工具执行期闸改为白名单，exec 需带 agent；header:{} 表示 top
+    eq((await searchOf(survivor)).ok, true, '重绑后的搜索走**新** runtime');
     await second.dispose();
     eq(survivor.scoped.size, 0, '第二次卸载同样清干净');
   }
@@ -177,24 +181,22 @@ try {
     const host = makeHost({ agents: null });
     mount(host, dataDir);                       // 不许抛
     eq(late.scoped.size, 0, '服务缺席时没有乱绑');
-    // 别的模块(skill 等)也用 ctx.inject,所以只挑 deps 恰为 ['agents'] 的那一次
-    const agentInjects = host.injects.filter((i) => Array.isArray(i.deps) && i.deps.length === 1 && i.deps[0] === 'agents');
-    eq(agentInjects.length, 1, '缺席时恰好挂了一次 ctx.inject([\'agents\']) 接续(不是全库轮询)');
-    // 抓住回调本身而不是槽位号:卸载时 cordis 会把那次 inject 撤销(这里由 stub 的 disposer 模拟),
-    // 槽位会移位 —— 而且"卸载后回调就算被调用也必须拒绝"本来就是要测的东西。
-    const agentInjectCb = agentInjects[0].cb;
-    yes(typeof agentInjectCb === 'function', '拿到 agents inject 回调');
+    // 服务就绪会通知所有订阅者（包括继承工具屏蔽）；不假定 binder 的订阅顺序。
+    const callbacks = host.injects.filter((i) => Array.isArray(i.deps) && i.deps.length === 1 && i.deps[0] === 'agents').map((i) => i.cb);
+    yes(callbacks.length > 0, '缺席时已订阅 agents 服务');
+    // 保留回调快照，以便模拟卸载后收到已排队的通知。
+    const notifyAgents = () => callbacks.forEach((cb) => cb({ agents: { list: () => [late.agent] } }));
     eq(host.globalTools.size, 13, '全局工具不受影响');
-    agentInjectCb({ agents: { list: () => [late.agent] } });
+    notifyAgents();
     eq(late.scoped.size, 13, 'agents 迟到后补绑存量 agent');
     eq(late.calls(), 13, '迟到补绑也是 13 件');
-    agentInjectCb({ agents: { list: () => [late.agent] } });
+    notifyAgents();
     eq(late.calls(), 13, 'inject 回调重复触发不重复注册');
     await host.dispose();
     eq(late.scoped.size, 0, '卸载撤销');
     host.fire('agent/created', { agent: late.agent });
     eq(late.calls(), 13, '卸载后事件不再回绑');
-    agentInjectCb({ agents: { list: () => [late.agent] } });
+    notifyAgents();
     eq(late.calls(), 13, '卸载后 inject 回调也不再回绑');
   }
 
@@ -205,9 +207,10 @@ try {
 
     // install():binder 自己每个事件名恰好挂 1 个监听,且幂等、卸载能摘掉
     const installed = new Map();
+    const subscriptions = [];
     const listenerHost = {
       on(name, cb) { const set = installed.get(name) ?? new Set(); set.add(cb); installed.set(name, set); return () => set.delete(cb); },
-      get: () => undefined, inject: () => () => {},
+      get: () => undefined, inject(deps) { subscriptions.push(deps); return () => {}; },
     };
     const installBinder = createAgentToolBinder({ ctx: listenerHost, register: () => ({ ok: true, disposers: [] }), deps: {}, onNote: () => {} });
     installBinder.install();
@@ -215,6 +218,9 @@ try {
     eq(installed.get('agent/session-start').size, 1, 'binder 给 agent/session-start 挂且只挂 1 个');
     installBinder.install();
     eq(installed.get('agent/created').size, 1, 'install() 幂等,不重复挂');
+    installBinder.hookLateService();
+    installBinder.hookLateService();
+    eq(subscriptions, [['agents']], 'binder 重复接续也只订阅一次 agents');
     await installBinder.dispose();
     eq(installed.get('agent/created').size, 0, 'dispose 摘掉自己挂的监听');
     eq(installed.get('agent/session-start').size, 0, 'dispose 摘掉另一个事件名的监听');
@@ -236,7 +242,7 @@ try {
       expectedToolCount: 10,
       onNote: (level, message, data) => notes.push({ level, message, data }),
     });
-    const partial = binder.bindOne({ session: { id: 'short' }, ctx: shortCtx });
+    const partial = binder.bindOne({ session: { id: 'short', header: {} }, ctx: shortCtx });
     eq(partial.reason, 'partial', '只注册到 1/10 ⇒ 明确记 partial,不当全成功');
     eq(binder.status().partial, 1, 'status 里能看见 partial');
     yes(notes.some((n) => n.level === 'warn' && /只注册到 1\/10/.test(n.message)), 'partial 有明确告警留痕');
@@ -250,22 +256,22 @@ try {
     const throwing = createAgentToolBinder({
       ctx: {}, register: () => { throw new Error('boom'); }, deps: {}, onNote: () => {},
     });
-    eq(throwing.bindOne({ session: { id: 't' }, ctx: { on() {}, get() {} } }).reason, 'register-threw', 'register 抛错被接住');
+    eq(throwing.bindOne({ session: { id: 't', header: {} }, ctx: { on() {}, get() {} } }).reason, 'register-threw', 'register 抛错被接住');
     eq(throwing.status().bound, 0, '抛错不算绑上');
     const refusing = createAgentToolBinder({
       ctx: {}, register: () => ({ ok: false, reason: 'no-tools' }), deps: {}, onNote: () => {},
     });
-    eq(refusing.bindOne({ session: { id: 'r' }, ctx: { on() {}, get() {} } }).reason, 'no-tools', 'register 回 ok:false 时透出原因');
+    eq(refusing.bindOne({ session: { id: 'r', header: {} }, ctx: { on() {}, get() {} } }).reason, 'no-tools', 'register 回 ok:false 时透出原因');
     eq(refusing.status().bound, 0, 'ok:false 不算绑上(不得把"缺工具"当全成功)');
 
     // 不绕过 guard:binder 只调注入的 register,绝不自己碰 ctx.tools.register
     const spy = createAgentToolBinder({ ctx: {}, register: () => ({ ok: true, disposers: [() => {}] }), deps: {}, onNote: () => {} });
-    spy.bindOne({ session: { id: 'guard' }, ctx: identityCtx });
+    spy.bindOne({ session: { id: 'guard', header: {} }, ctx: identityCtx });
     eq(rawCalls.length, 0, 'binder 不直接调 ctx.tools.register(注册必须走 registerLingTools 的 guard)');
     eq(spy.status().bound, 1, '走过的这一件被记为已绑');
 
     // 已绑过的身份:already,不再注册
-    const again = spy.bindOne({ session: { id: 'guard' }, ctx: identityCtx });
+    const again = spy.bindOne({ session: { id: 'guard', header: {} }, ctx: identityCtx });
     eq(again.reason, 'already', '同身份再绑 = already(不重复注册)');
     eq(spy.status().already, 1, 'already 计数可见');
 
@@ -283,13 +289,17 @@ try {
     eq(subBinder.status().subagentSkipped, 1, 'status 里看得见跳过计数');
     eq(subBinder.status().bound, 0, '跳过不计入已绑');
     eq(subBinder.bindOne({ session: { id: 's2', header: { delegationDepth: 1 } }, ctx: { on() {}, get() {} } }).reason, 'subagent-skip', 'delegationDepth 也算子代理');
-    eq(subBinder.bindOne({ session: { id: 'f1', header: { parentSession: 'top' } }, ctx: { on() {}, get() {} } }).reason, 'bound', 'fork 照常绑(fail-open,不误伤主人的并行工作线)');
-    eq(subBinder.bindOne({ session: { id: 'u1' }, ctx: { on() {}, get() {} } }).reason, 'bound', '取不到 header 的裸 ctx 照常绑(宿主测试桩不得被误伤)');
+    eq(subBinder.bindOne({ session: { id: 'f1', header: { parentSession: 'top' } }, ctx: { on() {}, get() {} } }).reason, 'bound', 'fork 显式放行(主人的并行工作线)');
+    // 2026-11-29 需求变更：unknown 也拒绝；测试桩如需模拟 top，请显式给 header: {}。
+    const callsBeforeUnknown = subCalls.length;
+    eq(subBinder.bindOne({ session: { id: 'u1' }, ctx: { on() {}, get() {} } }),
+      { ok: false, reason: 'unknown-identity-refused' }, '缺 header 时拒绝绑定');
+    eq(subCalls.length, callsBeforeUnknown, 'unknown 不调用 register');
 
     // 卸载:清空绑定表 + 禁止回绑
     await spy.dispose();
     eq(spy.status().bound, 0, 'dispose 清空绑定表(零留)');
-    eq(spy.bindOne({ session: { id: 'guard' }, ctx: identityCtx }).reason, 'disposed', '卸载后拒绝回绑');
+    eq(spy.bindOne({ session: { id: 'guard', header: {} }, ctx: identityCtx }).reason, 'disposed', '卸载后拒绝回绑');
     eq(spy.status().refusedAfterDispose, 1, '拒绝次数可见');
     eq(spy.status().stopping, true, 'stopping 锁死');
   }

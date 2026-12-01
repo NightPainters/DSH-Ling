@@ -99,5 +99,13 @@ check(b.overviewById('dsh', 's1').title === '深摘会话', 'dsh 行同样受"�
   check(c.listFeedback({}).length === 1, '事务:正常路径队列写入');
 }
 
+// R-11：同一逻辑 id 两个来源各有正文；导入不能读到 DSH 的原文或元数据。
+for (const [id, source] of [['s', 'dsh'], ['import:s', 'import']]) {
+  a.appendRawTurn(id, { seq: 1, role: 'user', source, text: `${source}-only` });
+}
+const imported = a.exportEntry('import', 's');
+check(imported.turns.length === 1 && imported.turns[0].text === 'import-only'
+  && imported.sessionMeta?.session_id === 'import:s', '同 id 导出必须使用导入原文与导入元数据');
+
 console.log(ok ? '导出/合并 v2 全部通过 ✓' : '存在失败');
 process.exitCode = ok ? 0 : 1;

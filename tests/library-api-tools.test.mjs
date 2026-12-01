@@ -110,29 +110,37 @@ const searchTool = toolReg.find((s) => s.name === TOOL_LIBRARY_SEARCH);
 const checkTool = toolReg.find((s) => s.name === TOOL_LIBRARY_CHECK);
 check(reg.ok === true && toolReg.length === 13, '十三个工具都注册上了(旧八 + 两个图书馆 + 深层库落条/作废 + 自述锚 + 人格层否决权)');
 check(!!searchTool && !!checkTool, '两个图书馆工具在册');
-const sOut = await searchTool.execute({ q: 'GB/T', limit: 5 }, {});
+// 2026-11-30:工具执行期闸改为白名单，exec 需带 agent；header:{} 表示 top
+const topExec = { agent: { session: { id: 'fixture-library-api-tools', header: {} } } };
+// 2026-11-30:工具执行期闸改为白名单，exec 需带 agent；header:{} 表示 top
+const sOut = await searchTool.execute({ q: 'GB/T', limit: 5 }, topExec);
 check(sOut.ok === true && toolSaw.searches.length === 1 && toolSaw.searches[0].limit === 5, 'search:参数原样交给运行时');
 check(!('total' in sOut) && sOut.total === undefined, 'search 回执**没有** total(工具面也不补)');
-const sBad = await searchTool.execute({ q: 'x', includeInactive: true }, {});
+// 2026-11-30:工具执行期闸改为白名单，exec 需带 agent；header:{} 表示 top
+const sBad = await searchTool.execute({ q: 'x', includeInactive: true }, topExec);
 check(sBad.ok === false && sBad.reason === 'unknown-arg' && toolSaw.searches.length === 1,
   'search:非法参数**在工具层就被拒**(没走到运行时)');
 const sig = new AbortController().signal;
-const cOut = await checkTool.execute({ id: 'lib:1' }, { signal: sig });
+// 2026-11-30:工具执行期闸改为白名单，exec 需带 agent；header:{} 表示 top
+const cOut = await checkTool.execute({ id: 'lib:1' }, { ...topExec, signal: sig });
 check(toolSaw.checks[0].signal === sig, 'check:exec.signal **原样**透传(同一个对象)');
 check(cOut.adoption_reason === 'adopted', 'check:adopted=true ⇒ adoption_reason=adopted');
 check(cOut.evidence && cOut.record && cOut.state === 'ok', 'check:checker 的 evidence/record 原样保留');
 const acTool = new AbortController();
 acTool.abort(Object.assign(new Error('cancelled'), { cancelled: true }));
-const cCan = await checkTool.execute({ id: 'lib:1' }, { signal: acTool.signal });
+// 2026-11-30:工具执行期闸改为白名单，exec 需带 agent；header:{} 表示 top
+const cCan = await checkTool.execute({ id: 'lib:1' }, { ...topExec, signal: acTool.signal });
 check(cCan.ok === false && cCan.reason === 'cancelled', 'check:取消 ⇒ 如实回 cancelled');
 check(toolSaw.writes === 1 && toolSaw.abortReasons.length === 1 && toolSaw.abortReasons[0].cancelled === true,
   'check:取消**没有**写库(writes 仍是 1),且 signal.reason.cancelled=true 看得见');
 const toolReg2 = [];
 registerLingTools({ tools: { register: (s) => { toolReg2.push(s); return () => {}; } } },
   { gate: { snapshotIds: () => [] }, memory: { kvSet() {} }, settings: {} });
-const un = await toolReg2.find((s) => s.name === TOOL_LIBRARY_SEARCH).execute({ q: 'x' }, {});
+// 2026-11-30:工具执行期闸改为白名单，exec 需带 agent；header:{} 表示 top
+const un = await toolReg2.find((s) => s.name === TOOL_LIBRARY_SEARCH).execute({ q: 'x' }, topExec);
 check(un.ok === false && un.reason === 'unavailable', '未注入 library ⇒ unavailable(**不是**零命中)');
-const un2 = await toolReg2.find((s) => s.name === TOOL_LIBRARY_CHECK).execute({ id: 'lib:1' }, {});
+// 2026-11-30:工具执行期闸改为白名单，exec 需带 agent；header:{} 表示 top
+const un2 = await toolReg2.find((s) => s.name === TOOL_LIBRARY_CHECK).execute({ id: 'lib:1' }, topExec);
 check(un2.ok === false && un2.reason === 'unavailable' && !('adoption_reason' in un2),
   '未注入 library 的 check 不硬贴 adoption_reason');
 
@@ -660,13 +668,15 @@ check(JSON.stringify(keyCreated.json.item.check_spec.expected) === keyJson, 'HTT
 const keyTools = [];
 const keyRegistration = registerLingTools({ tools: { register(spec) { keyTools.push(spec); return () => {}; } } },
   { gate: {}, memory: { kvSet() {} }, settings: {}, library: rt });
-const keySearch = await keyTools.find(s => s.name === TOOL_LIBRARY_SEARCH).execute({ q: 'json-key-integrity' }, {});
+// 2026-11-30:工具执行期闸改为白名单，exec 需带 agent；header:{} 表示 top
+const keySearch = await keyTools.find(s => s.name === TOOL_LIBRARY_SEARCH).execute({ q: 'json-key-integrity' }, topExec);
 check(keySearch.ok && keySearch.count === 1, '特殊键工具检索命中');
 const searchExpected = keySearch.items[0].check_spec.expected;
 check(Object.hasOwn(searchExpected, '__proto__'), 'search expected 的 __proto__ 是自有数据键');
 check(Object.getPrototypeOf(searchExpected) === Object.prototype, 'search expected 的原型没有被特殊键改写');
 check(JSON.stringify(searchExpected) === keyJson, 'search 回执的整段 expected 序列化无损');
-const keyCheck = await keyTools.find(s => s.name === TOOL_LIBRARY_CHECK).execute({ id: keyId }, {});
+// 2026-11-30:工具执行期闸改为白名单，exec 需带 agent；header:{} 表示 top
+const keyCheck = await keyTools.find(s => s.name === TOOL_LIBRARY_CHECK).execute({ id: keyId }, topExec);
 check(keyCheck.ok && keyCheck.state === 'ok' && keyCheck.recorded && keyCheck.adopted, '特殊键源的真实核对成功并采纳');
 for (const [label, value] of [['expected', keyCheck.evidence.expected], ['observed', keyCheck.evidence.observed],
   ['record.expected', keyCheck.record.check.expected], ['record.observed', keyCheck.record.check.observed]]) {
@@ -824,7 +834,8 @@ section('9) F16:limit 契约 + invalid_limit 具名文案可达(两个来源)');
   const render16 = (v) => tool16.output.render([{}], v).map((x) => x.text).join('\n');
 
   // ① 工具层自己拒:store **一次都没被调用**(这才是"在工具层兑现")
-  const over = await tool16.execute({ q: 'x', limit: 101 }, {});
+  // 2026-11-30:工具执行期闸改为白名单，exec 需带 agent；header:{} 表示 top
+  const over = await tool16.execute({ q: 'x', limit: 101 }, topExec);
   check(over.ok === false && over.reason === 'invalid_limit', '★limit=101 在工具层被拒(实际 ' + JSON.stringify(over.reason) + ')');
   check(store16.seen.length === 0, '★被拒时**没有**走到 store(此前是放行到 store 才拒)');
   // ② 具名文案可达(工具层来源)
@@ -837,7 +848,8 @@ section('9) F16:limit 契约 + invalid_limit 具名文案可达(两个来源)');
     '★store 拒(配小了的限额)⇒ **同一句**具名文案,不再掉进通用兜底(实际:' + rStore.slice(0, 100) + ')');
   check(/1\.\.20/.test(rStore), '★store 的具体限额原文照旧附在后面(具名文案不吞掉细节)');
   // ④ 正对照:合法 limit 照常走到 store,且 offset 的理由词同样统一
-  const okIn = await tool16.execute({ q: 'x', limit: 100 }, {});
+  // 2026-11-30:工具执行期闸改为白名单，exec 需带 agent；header:{} 表示 top
+  const okIn = await tool16.execute({ q: 'x', limit: 100 }, topExec);
   check(okIn.ok === true && store16.seen.length === 1 && store16.seen[0].limit === 100, '正对照:limit=100 走到 store 且原样透传');
   const badOff = render16({ ok: false, reason: 'invalid_offset', message: 'offset 必须是 >= 0 的整数' });
   check(/offset 不合法/.test(badOff) && !/理据见 reason=/.test(badOff), '★offset 同一族:invalid_offset 也落到具名文案');

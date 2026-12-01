@@ -267,7 +267,8 @@ check(withSummary.empty === false, '有正文的概述 ⇒ 不算 empty(归档�
   mem2.renameTitle('dsh', 'tool-sess-1', '工具链路(主人定名)', { lock: true, by: 'user' });
 
   const handlers = {};
-  const reg = registerLingTools({ tools: { register: (spec) => { handlers[spec.name] = spec.execute; return () => {}; } } },
+  // 2026-11-30:工具执行期闸改为白名单，exec 需带 agent；header:{} 表示 top
+  const reg = registerLingTools({ tools: { register: (spec) => { handlers[spec.name] = (args) => spec.execute(args, { agent: { session: { id: 'fixture-forget-backfill', header: {} } } }); return () => {}; } } },
     { gate: {}, memory: mem2, settings: {} });
   check(reg.ok === true && typeof handlers[TOOL_MEMORY_FORGET] === 'function' && typeof handlers[TOOL_MEMORY_BACKFILL] === 'function',
     '七个工具注册成功且拿到了真实 execute');

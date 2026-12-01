@@ -219,10 +219,11 @@ section('B) 两种 kind 各 2 条 ⇒ 一行、按 kind 聚合、总数正确');
   eq((t.match(/改了/g) || []).length, 2, 'B:按 kind 聚合(4 条事件只出 2 个「改了」,不逐条展开)');
   check(!t.includes('设置改了') && !t.includes('记忆改了'),
     'B:条数为 0 的 kind 不出现(既无「设置」也无「记忆」)');
-  // 子代理:与 [本场]/[跨天] 同一道闸 ⇒ 不自知(见交付单 C6-(a) 的表态)
+  // ── 2026-11-28 需求变更(用户拍板):器灵注入不进任何子代理 ⇒ 整条为空 ──────────────
+  // ⚠️ 旧断言 `sub.split('\n').length === 1` 对空串**也成立**,是假通过 —— 已换成严格等于 ''。
   const sub = h.text(asmSub('t-live'));
-  check(!sub.includes('[自知]'), 'B:子代理没有 [自知](与 T⑤ 的 canInject 闸同源)');
-  eq(sub.split('\n').length, 1, 'B:子代理仍只有 1 行(不夹带空行)');
+  eq(sub, '', 'B:子代理整条为空(无 [现在]/[本场]/[跨天]/[自知])');
+  check(!sub.includes('[自知]'), 'B:子代理没有 [自知]');
   h.dispose();
   eq(presence.listenerCount(), 0, 'B:dispose 后订阅已退订');
 }

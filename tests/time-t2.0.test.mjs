@@ -7,8 +7,9 @@
 //   4. `[跨天]` 只在跨天出现,同日不出现                          (验收 4)
 //   5. `timeAnchorDate` 不含 `HH:MM`,且 `[今天]` 行尾有全角括注   (T④ / PLAN §9 最后一条)
 //   6. 同一分钟两次组装逐字节相同                                  (验收 6)
-//   7. 子代理只有 `[现在]`、无 `[本场]`/`[跨天]`                  (验收 10)
-//   8. 空 assembly / 取不到 sessionId ⇒ 降级不抛,只出 `[现在]`    (验收 11)
+//   7. 子代理**整条不贡献**(无 `[现在]`/`[本场]`/`[跨天]`)        (验收 10 · 2026-11-28 需求变更)
+//   8. 顶层 / 分叉取不到 sessionId ⇒ 降级不抛,只出 `[现在]`       (验收 11)
+//      2026-11-30 需求变更:未知种类与子代理一样整条不贡献,不走缺 ID 降级。
 //   9. 迁移二次启动不报错                                          (T⑥)
 //  10. 回填只填空值;导入会话(source<>'dsh')保持 NULL              (T⑥)
 //  11. m1-review 补强:跨年补年份(MF-1)、注入出口行数/无空行(MF-3)、
@@ -137,10 +138,13 @@ mem.markSessionStarted('t-same', new Date(2026, 9, 21, 0, 5));
   mem.markSessionStarted('t-live', new Date(Date.now() - 20 * 864e5));
 
   const sub = clockText({ agent: { session: { id: 't-live', header: { origin: 'subagent' } } } });
-  check(sub.includes('[现在]'), '验收 10:子代理保留 [现在] ' + JSON.stringify(sub));
-  check(!sub.includes('[本场]') && !sub.includes('[跨天]'),
-    '验收 10:子代理没有 [本场]/[跨天](即便它也有 20 天前的 started_at) ' + JSON.stringify(sub));
-  eq(sub.split('\n').length, 1, '验收 10:子代理只有一段(不夹带空行)');
+  // ── 2026-11-28 需求变更(用户拍板):**器灵的注入不进任何子代理** ──────────────────
+  // 旧语义是"子代理降级成只出 [现在]"(T⑤ 的闸),已作废;现在是整条不贡献。
+  // ⚠️ 断言必须**严格等于空串**:`''.split('\n').length === 1` 也成立,
+  //    所以任何"恰好一行/段落数"形态的断言对空串都会**假通过**。
+  eq(sub, '', '验收 10:子代理完全不含任何时间锚 ' + JSON.stringify(sub));
+  check(!sub.includes('[现在]') && !sub.includes('[本场]') && !sub.includes('[跨天]'),
+    '验收 10:子代理三段全无(即便它也有 20 天前的 started_at) ' + JSON.stringify(sub));
 
   const top = clockText({ agent: { session: { id: 't-live', header: {} } } });
   check(top.includes('[现在]') && top.includes('[本场]') && top.includes('[跨天]'),
@@ -153,19 +157,24 @@ mem.markSessionStarted('t-same', new Date(2026, 9, 21, 0, 5));
   eq(top.split('\n').length, 3, '验收 12:注入出口(过 wellFormed)后仍是 3 行 ' + JSON.stringify(top));
   check(!top.includes('\n\n'), '验收 12:注入出口不出现空行 ' + JSON.stringify(top));
 
-  // 8) 降级:空 assembly / 取不到 sessionId / 未知种类 ⇒ 只出 [现在],不抛
-  const cases = [
+  // 8) 2026-11-30 需求变更:没有 header 是未知种类,即使有 ID 也要严格返回空串。
+  const unknownCases = [
     ['空 assembly(undefined)', undefined],
     ['空对象', {}],
     ['agent 无 session', { agent: {} }],
-    ['取不到 header(未知种类)', { agent: { session: { id: 't-live' } } }],
+    ['取不到 header(未知种类)', { agent: { session: { id: 'x' } } }],
   ];
-  for (const [label, asm] of cases) {
+  for (const [label, asm] of unknownCases) {
+    eq(clockText(asm), '', `验收 11:${label} ⇒ 整条不贡献`);
+  }
+  // 有 header 才能识别 top/fork;缺 ID 只影响渲染,不影响放行。
+  for (const [label, header] of [['top', {}], ['fork', { parentSession: 'parent' }]]) {
+    const asm = { agent: { session: { header } } };
     let threw = null;
     let text = '';
     try { text = clockText(asm); } catch (e) { threw = e; }
     check(threw === null, `验收 11:${label} 不抛(实际 ${threw})`);
-    check(typeof text === 'string' && text.includes('[现在]') && !text.includes('[本场]') && !text.includes('[跨天]'),
+    check(typeof text === 'string' && text.startsWith('[现在]') && !text.includes('\n') && !text.includes('[本场]') && !text.includes('[跨天]'),
       `验收 11:${label} ⇒ 只出 [现在](${JSON.stringify(text)})`);
   }
 }

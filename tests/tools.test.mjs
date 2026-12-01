@@ -11,7 +11,7 @@ const { SettingsFile } = await imp('lib/host/settings-file.js');
 const { MemoryStore } = await imp('lib/host/memory.js');
 const { rulesOf, habitsOf, habitsPendingOf } = await imp('lib/host/rules.js');
 const {
-  registerLingTools, checkRuleAdd, checkHabitPropose, checkHabitResolve,
+  registerLingTools, hideInheritedLingTools, checkRuleAdd, checkHabitPropose, checkHabitResolve,
   checkTreeRead, checkBranchEdit, checkForget, checkBackfill,
   RULE_ADD_SPEC, HABIT_PROPOSE_SPEC, HABIT_RESOLVE_SPEC,
   TREE_READ_SPEC, BRANCH_EDIT_SPEC, MEMORY_FORGET_SPEC, MEMORY_BACKFILL_SPEC,
@@ -23,7 +23,8 @@ const {
 const dir = mkdtempSync(join(tmpdir(), 'ling-tools-'));
 const settings = new SettingsFile(join(dir, 'set'));
 let ok = true;
-const check = (c, m) => { if (!c) { ok = false; console.log('✗', m); } };
+let passed = 0;
+const check = (c, m) => { if (c) passed++; else { ok = false; console.log('✗', m); } };
 
 // 1) 参数自校验:规矩必须带原话
 check(checkRuleAdd({ rule: '先给结论', quote: '以后都先给结论' }).ok === true, '规矩:带原话通过');
@@ -78,6 +79,7 @@ check(/永远不做彻底删除/.test(MEMORY_FORGET_SPEC.description), 'forget:�
 check(/比遗忘更危险/.test(MEMORY_BACKFILL_SPEC.description), 'backfill:描述写明它更危险');
 
 // 3) 注册行为:可用 ctx / 假 tools 服务
+const topExec = { agent: { session: { header: {} } } };
 const registered = [];
 const fakeCtx = { tools: { register: (spec) => { registered.push(spec); return () => {}; } } };
 const r1 = registerLingTools(fakeCtx, { gate: { snapshotIds: () => [] }, memory: { kvSet: () => {} }, settings });
@@ -94,21 +96,102 @@ check(registered.some((s) => s.name === TOOL_RECALL), 'recall(直通原文,1.6-P
 const r2 = registerLingTools({ get: () => null }, { gate: null, memory: null, settings });
 check(r2.ok === false && r2.reason === 'no-tools', '无 tools 服务 → 优雅降级(不抛错)');
 
+// 有宿主依赖时，用真实 ToolsService / Cordis scope 读取 schemas（不启动 Host）。
+// 无依赖的开发树仍检查掩码生命周期的契约；可指定 DSH_TEST_HOST_ROOT 运行完整清单测试。
+{
+  const { createRequire } = await import('node:module');
+  const resolve = createRequire(process.env.DSH_TEST_HOST_ROOT ? join(process.env.DSH_TEST_HOST_ROOT, 'package.json') : import.meta.url).resolve;
+  let hostTools;
+  try { hostTools = resolve('@deepseek-ai/dsh-tools'); } catch (e) { if (process.env.DSH_TEST_HOST_ROOT || e.code !== 'MODULE_NOT_FOUND') throw e; }
+  if (hostTools) {
+    const load = p => import(pathToFileURL(p).href);
+    const { ToolsService } = await load(hostTools);
+    const { Context } = await load(resolve('@deepseek-ai/cordis'));
+    const { createScope } = await load(resolve('@deepseek-ai/dsh-scope'));
+    const ctx = new Context(); ctx.provide('systemPrompt'); ctx.set('systemPrompt', { tools() {} });
+    ctx.plugin(ToolsService); await new Promise(r => setImmediate(r));
+    const registry = ctx.get('tools');
+    const mounted = registerLingTools(ctx, { settings });
+    registry.register({ ...registered[0], name: 'unrelated' });
+    const spawn = (header, parent) => {
+      const agent = { session: { header } };
+      const scope = createScope(ctx, agent, { parent }); agent.ctx = scope.ctx;
+      return agent;
+    };
+    const top = spawn({}), fork = spawn({ parentSession: 'p' }), existing = spawn({ origin: 'subagent' }, top);
+    registerLingTools(top.ctx, { settings }); // 同名祖先项也必须隐藏。
+    ctx.provide('agents'); ctx.set('agents', { list: () => [existing, top, fork] });
+    const unknown = spawn(undefined, top);
+    const release = hideInheritedLingTools(ctx, mounted.registeredNames);
+    const fresh = spawn({ delegationDepth: 1 }, top);
+    await ctx.serial('agent/created', { agent: fresh });
+    await ctx.serial('agent/created', { agent: unknown });
+    for (const [agent, hidden] of [[unknown, true], [existing, true], [fresh, true], [top, false], [fork, false]]) {
+      const visible = registry.schemas(agent).map(s => s.name);
+      check(visible.includes('unrelated'), '真实 schema: 保留无关工具');
+      for (const n of regNames) check(visible.includes(n) === !hidden, `真实 schema: ${n} hidden=${hidden}`);
+    }
+    release();
+    check(regNames.every(n => registry.schemas(existing).some(s => s.name === n)), '卸载掩码不删除全局/祖先项');
+    console.log('real host schemas: checked');
+  } else {
+    const masks = new Set(), child = { header: { origin: 'subagent' }, ctx: { tools: {
+      restrict(filter) { masks.add(filter); return () => masks.delete(filter); },
+    } } };
+    const off = hideInheritedLingTools({ agents: { list: () => [child] } }, r1.registeredNames);
+    check(masks.size === 1 && regNames.every(n => [...masks][0].deny.includes(n)), '缺依赖: 存量子代理 deny 包含全部十三件');
+    const unknownMasks = [];
+    const releaseUnknown = hideInheritedLingTools({ agents: { list: () => [{ session: { id: 'x' }, ctx: { tools: {
+      restrict: filter => { unknownMasks.push(filter); return () => {}; },
+    } } }] } }, r1.registeredNames);
+    check(unknownMasks.length === 1 && regNames.every(n => unknownMasks[0].deny.includes(n)), '缺 header 时屏蔽全部器灵工具');
+    releaseUnknown();
+    off(); check(!masks.size, '卸载释放子代理掩码');
+    console.log('real host schemas: skipped (no host dependencies)');
+  }
+}
+
+// 从实际注册的 execute 入口验证：全部工具（含读、写）都在业务执行前拒绝子代理。
+for (const spec of registered) {
+  const r = await spec.execute({}, { agent: { session: { header: { origin: 'subagent' } } } });
+  const unknown = await spec.execute({}, { agent: { session: { id: 'x' } } });
+  check(!unknown.ok && unknown.reason === 'unknown-identity-refused', `${spec.name}: 缺 header 被拒`);
+  check(r.ok === false && r.reason === 'subagent-refused' && typeof r.message === 'string', `${spec.name}: 子代理被拒`);
+}
+// 用下游离场闸作为可观察的对照：放行应得到 away，而不是 subagent-refused。
+{
+  const specs = new Map();
+  registerLingTools({ tools: { register: s => specs.set(s.name, s) } }, {
+    settings: { get: () => ({ inject: { away: true } }) },
+  });
+  for (const name of [TOOL_RECALL, TOOL_TREE_READ, TOOL_RULE_ADD]) {
+    for (const [kind, session] of [
+      ['top', { header: {} }], ['fork', { header: { parentSession: 'x' } }],
+
+    ]) {
+      const r = await specs.get(name).execute({}, { agent: { session } });
+      check(r.reason === 'away', `${name}: ${kind} 放行至离场闸`);
+    }
+    const r = await specs.get(name).execute({}, { agent: { session: { header: { delegationDepth: 1 } } } });
+    check(r.reason === 'subagent-refused', `${name}: 子代理判据优先于离场闸`);
+  }
+}
+
 // 4) 端到端:规矩写入 / 缺原话拒绝 / 习惯只进待确认
 const ruleTool = registered.find((s) => s.name === TOOL_RULE_ADD);
 const habitTool = registered.find((s) => s.name === TOOL_HABIT_PROPOSE);
-const w1 = await ruleTool.execute({ rule: '先给结论,再展开', quote: '以后回答都先给结论' }, {});
+const w1 = await ruleTool.execute({ rule: '先给结论,再展开', quote: '以后回答都先给结论' }, topExec);
 check(w1.ok === true && rulesOf(settings).length === 1, '会话内写入规矩成功');
 check(w1.total === 1 && /已记入规矩/.test(ruleTool.output.render({}, w1)[0].text), '回执含正文与计数');
-const w2 = await ruleTool.execute({ rule: '不要长篇大论' }, {});
+const w2 = await ruleTool.execute({ rule: '不要长篇大论' }, topExec);
 check(w2.ok === false && w2.reason === 'no-quote', '缺原话:工具拒绝写入');
 check(rulesOf(settings).length === 1, '拒绝后规矩条数不变');
-const w3 = await ruleTool.execute({ rule: '先给结论，再展开', quote: '重复' }, {});
+const w3 = await ruleTool.execute({ rule: '先给结论，再展开', quote: '重复' }, topExec);
 check(w3.ok === false && w3.reason === 'duplicate', '同义(空格/标点差异)重复 → duplicate');
-const h1 = await habitTool.execute({ habit: '少用感叹号', evidence: '三次纠正' }, {});
+const h1 = await habitTool.execute({ habit: '少用感叹号', evidence: '三次纠正' }, topExec);
 check(h1.ok === true && habitsOf(settings).length === 0, '习惯提议:不进 habits(不可直达)');
 check(habitsPendingOf(settings).length === 1, '习惯提议:进入待确认队列');
-const h2 = await habitTool.execute({ habit: '少用感叹号' }, {});
+const h2 = await habitTool.execute({ habit: '少用感叹号' }, topExec);
 check(h2.ok === false && h2.reason === 'already-pending', '同条习惯不重复提议');
 check(/还不是习惯/.test(habitTool.output.render({}, h1)[0].text), '习惯回执:明确"还不是习惯"');
 
@@ -129,7 +212,7 @@ const gate2 = {
 const memReal = new MemoryStore(join(dir, 'm.db'));   // 真库:让"写入后失效"走真实路径(不必逐一伪造方法)
 registerLingTools(ctx2, { gate: gate2, memory: memReal, settings });
 const tool2 = reg2.find((s) => s.name === TOOL_RULE_ADD);
-await tool2.execute({ rule: '遇事先给数字', quote: '遇到事先给数字' }, {});
+await tool2.execute({ rule: '遇事先给数字', quote: '遇到事先给数字' }, topExec);
 check(rebuilt === 2 && staled === 0, '写入后两个空闲会话的快照立即重建(实际 rebuilt=' + rebuilt + ', staled=' + staled + ')');
 
 // 2e) 深层库(结论层)工具(B 档,2026-10-15 用户拍板):手动落条 / 作废 / 列
@@ -156,11 +239,11 @@ check(DEEP_ITEM_SPEC.parameters.required.includes('action'), 'deep:action 是必
 const deepTool = reg2.find((s) => s.name === TOOL_DEEP_ITEM);
 check(!!deepTool, 'deep:工具已注册(真库那一组)');
 const dBefore = memReal.deepItemCount();
-const dDry = await deepTool.execute({ action: 'add', kind: '决定', text: '干跑这条不该落库', dryRun: true }, {});
+const dDry = await deepTool.execute({ action: 'add', kind: '决定', text: '干跑这条不该落库', dryRun: true }, topExec);
 check(dDry.ok === true && dDry.dryRun === true && memReal.deepItemCount() === dBefore,
   'deep:dryRun 出正式回执但**不落库**');
 const dAdd = await deepTool.execute(
-  { action: 'add', kind: '决定', text: 'B 档先做手动落条与文档灌入' }, { agent: { sessionId: 's-deep' } });
+  { action: 'add', kind: '决定', text: 'B 档先做手动落条与文档灌入' }, { agent: { session: { header: {} }, sessionId: 's-deep' } });
 check(dAdd.ok === true && String(dAdd.id).startsWith('di:') && dAdd.existed === false,
   'deep:落条成功,返回 di: id');
 const dRow = memReal.deepItemById(dAdd.id);
@@ -169,29 +252,29 @@ check(String(dRow.conv_id) === 's-deep', 'deep:来源会话取自 exec(不落空
 check(String(dRow.at) !== '', 'deep:at 缺省给今天(不写空字符串)');
 check(/落进结论层/.test(deepTool.output.render({}, dAdd)[0].text), 'deep:回执复述"落进结论层"');
 check(/会参与开场选择/.test(deepTool.output.render({}, dAdd)[0].text), 'deep:回执如实说会不会进开场');
-const dEph = await deepTool.execute({ action: 'add', kind: '决定', text: '这一条只在今天算', durability: 'ephemeral' }, {});
+const dEph = await deepTool.execute({ action: 'add', kind: '决定', text: '这一条只在今天算', durability: 'ephemeral' }, topExec);
 check(/不进开场/.test(deepTool.output.render({}, dEph)[0].text), 'deep:ephemeral 回执明说**不进开场**');
 const dDup = await deepTool.execute(
-  { action: 'add', kind: '决定', text: 'B 档先做手动落条与文档灌入', convId: 's-deep' }, {});
+  { action: 'add', kind: '决定', text: 'B 档先做手动落条与文档灌入', convId: 's-deep' }, topExec);
 check(dDup.existed === true && dDup.id === dAdd.id, 'deep:同段重复落 → existed(幂等键 (conv,seq,text) 生效)');
-const dList = await deepTool.execute({ action: 'list' }, {});
+const dList = await deepTool.execute({ action: 'list' }, topExec);
 check(dList.ok === true && dList.retired === 0 && dList.all === memReal.deepItemCount(),
   'deep:list 把"在役"与"已退役"分开报(此时全是役)');
-const dRet = await deepTool.execute({ action: 'retract', id: dAdd.id, reason: '这条是回归测试造的' }, {});
+const dRet = await deepTool.execute({ action: 'retract', id: dAdd.id, reason: '这条是回归测试造的' }, topExec);
 check(dRet.ok === true && dRet.superseded_by === 'retracted', 'deep:作废成功并回哨兵值 retracted');
 check(/只标记不删/.test(deepTool.output.render({}, dRet)[0].text), 'deep:作废回执写明只标记不删');
 check(memReal.deepItemById(dAdd.id) !== undefined, 'deep:作废后**行还在**(不真删)');
-const dList2 = await deepTool.execute({ action: 'list' }, {});
+const dList2 = await deepTool.execute({ action: 'list' }, topExec);
 check(dList2.retired === 1 && dList2.all === memReal.deepItemCount() - 1,
   'deep:作废后 list 不再列它,退役计数如实 +1');
-check((await deepTool.execute({ action: 'retract', id: dAdd.id, reason: '再作废一次试试看' }, {})).reason === 'already-retired',
+check((await deepTool.execute({ action: 'retract', id: dAdd.id, reason: '再作废一次试试看' }, topExec)).reason === 'already-retired',
   'deep:重复作废被拒(理由不被后一次盖掉)');
-check((await deepTool.execute({ action: 'retract', id: 'di:不存在', reason: '不存在的条目' }, {})).reason === 'not-found',
+check((await deepTool.execute({ action: 'retract', id: 'di:不存在', reason: '不存在的条目' }, topExec)).reason === 'not-found',
   'deep:作废不存在的 id → not-found(不静默成功)');
-check((await deepTool.execute({ action: 'add', kind: '决定', text: 'x'.repeat(200) }, {})).reason === 'too-long',
+check((await deepTool.execute({ action: 'add', kind: '决定', text: 'x'.repeat(200) }, topExec)).reason === 'too-long',
   'deep:超长经工具层当场拒');
 // 收尾:把回归造的条目也作废掉,免得它参与后续断言(真库这一组只有本套在用)
-await deepTool.execute({ action: 'retract', id: dEph.id, reason: '回归收尾清理' }, {});
+await deepTool.execute({ action: 'retract', id: dEph.id, reason: '回归收尾清理' }, topExec);
 
 // 6) 通道 D:他提议 → 我表态(habit_resolve)
 check(checkHabitResolve({ action: 'accept' }).ok === true, '表态:accept 合法');
@@ -207,29 +290,29 @@ const p1 = await propose2({ settings, habit: '先问清再动手', evidence: '�
 check(p1.ok === true, '他提议一条习惯');
 const l0 = assemblePersona(settings.get(), 'work');
 check(l0.includes('[待我回应]') && l0.includes('先问清再动手'), '注入面出现 [待我回应] 且含候选正文');
-const a1 = await resolveTool.execute({ action: 'accept' }, {});
+const a1 = await resolveTool.execute({ action: 'accept' }, topExec);
 check(a1.ok === true && habitsOf(settings).some((h) => h.text === '先问清再动手'), 'accept:落地为习惯');
 check(!assemblePersona(settings.get(), 'work').includes('[待我回应]'), 'accept 后不再出现 [待我回应]');
 
 await propose2({ settings, habit: '少讲道理多给方案', evidence: '他一次提到', byUser: true });
-const a2 = await resolveTool.execute({ action: 'amend', text: '先给可执行方案,再讲道理' }, {});
+const a2 = await resolveTool.execute({ action: 'amend', text: '先给可执行方案,再讲道理' }, topExec);
 check(a2.ok === true && a2.from === '少讲道理多给方案', 'amend:回执含原提议');
 check(habitsPendingOf(settings).some((h) => h.text === '先给可执行方案,再讲道理' && h.amendedBy === 'ling'), 'amend:改说法并标记由我改的');
 check(!habitsPendingOf(settings).some((h) => h.text === '少讲道理多给方案'), 'amend:旧说法被替换');
 check(!assemblePersona(settings.get(), 'work').includes('[待我回应]'), 'amend 后不再催我回应(轮到他确认)');
 
 await propose2({ settings, habit: '每天汇报进度', evidence: 'x', byUser: true });
-const a3 = await resolveTool.execute({ action: 'decline' }, {});
+const a3 = await resolveTool.execute({ action: 'decline' }, topExec);
 check(a3.ok === true && !habitsPendingOf(settings).some((h) => h.text === '每天汇报进度'), 'decline:从待确认移除');
-const a4 = await resolveTool.execute({ action: 'accept' }, {});
+const a4 = await resolveTool.execute({ action: 'accept' }, topExec);
 check(a4.ok === false && a4.reason === 'not-found', '没有待回应提议时:not-found(不误伤)');
 // 关键不变量:我**不能**确认自己提的习惯(人格不直达)
 const mine = await propose2({ settings, habit: '我自己觉得该多留白', evidence: '我自己观察', byUser: false });
 check(mine.ok === true, '我提议一条习惯(byUser=false)');
-const a5 = await resolveTool.execute({ action: 'accept' }, {});
+const a5 = await resolveTool.execute({ action: 'accept' }, topExec);
 check(a5.ok === false && a5.reason === 'not-found', '我提的习惯:我无法自己确认(仍待他点确认)');
 check(habitsOf(settings).every((h) => h.text !== '我自己觉得该多留白'), '自提习惯未被我自行收下');
-const a6 = await resolveTool.execute({ action: 'accept', id: mine.id }, {});
+const a6 = await resolveTool.execute({ action: 'accept', id: mine.id }, topExec);
 check(a6.ok === false && a6.reason === 'not-awaiting', '显式指定 id 也不能绕过(not-awaiting)');
 
 // 2d) 实测报告(2026-09-24)七条缺陷的回归门 —— 每一条都先红过,再钉住
@@ -242,17 +325,17 @@ const hasUndef = (v, seen = new Set()) => {
   if (Array.isArray(v)) return v.some((x) => x === undefined || hasUndef(x, seen));
   return Object.entries(v).some(([, x]) => x === undefined || hasUndef(x, seen));
 };
-const mkA = await editTool.execute({ action: 'create', name: '回归验证枝A', reason: '实测报告回归门' }, {});
+const mkA = await editTool.execute({ action: 'create', name: '回归验证枝A', reason: '实测报告回归门' }, topExec);
 check(mkA.ok === true, 'branch_edit.create 成功');
 check(!hasUndef(mkA), 'E1:create 回执无 undefined(此前 weightScale:undefined 直接判失败)');
-const mkB = await editTool.execute({ action: 'create', name: '回归验证枝B', reason: '实测报告回归门' }, {});
+const mkB = await editTool.execute({ action: 'create', name: '回归验证枝B', reason: '实测报告回归门' }, topExec);
 check(mkB.ok === true && !hasUndef(mkB), 'E1:第二个 create 回执同样干净');
-const linkR = await editTool.execute({ action: 'link', id: mkA.id, to: mkB.id, reason: '验证连边不再假失败' }, {});
+const linkR = await editTool.execute({ action: 'link', id: mkA.id, to: mkB.id, reason: '验证连边不再假失败' }, topExec);
 check(linkR.ok === true && !hasUndef(linkR), 'E1:link 回执 ok 且无 undefined(此前复现 3/3 假失败)');
 check(memReal.listVeinLinks().some((l) => l.from === mkA.id && l.to === mkB.id),
   'E1:link 确实落库(回执与库一致 —— 这一条正是报告里"假失败诱使重发"的防线)');
 check(linkR.kind === 'related', 'E2:link 默认 kind=related');
-const linkR2 = await editTool.execute({ action: 'link', id: mkA.id, to: mkB.id, kind: 'prerequisite', reason: '改语义为前置' }, {});
+const linkR2 = await editTool.execute({ action: 'link', id: mkA.id, to: mkB.id, kind: 'prerequisite', reason: '改语义为前置' }, topExec);
 check(linkR2.ok === true && linkR2.kind === 'prerequisite', 'E2:link 可指定 kind=prerequisite');
 check(memReal.listVeinLinks().some((l) => l.from === mkA.id && l.to === mkB.id && l.kind === 'prerequisite'),
   'E2:边类型真的落进 vein_link.kind(不再被压成 related 自由文本)');
@@ -266,15 +349,15 @@ check(checkBranchEdit({ action: 'create', name: 'A', kind: 'nope', reason: '验�
 //    此前这里是 `check(lines.some(l => /｜[0-9a-f]{8}$/.test(l)))` —— 只断言"行尾有 8 位短 id",
 //    而全库**没有任何输入侧解析器** ⇒ 把"印了却不能用"钉成了期望行为(审计 §6.5:测试覆盖了
 //    输出形状,却没覆盖"照着自己给的提示走一遍")。现在改成**照提示走一遍**。
-const treeR = await treeTool.execute({ action: 'tree' }, {});
+const treeR = await treeTool.execute({ action: 'tree' }, topExec);
 check(treeR.ok === true && (treeR.lines || []).some((l) => l.includes('回归验证枝A')), 'tree:列出新建的枝');
 const lineA = (treeR.lines || []).find((l) => l.includes('回归验证枝A')) || '';
 const idOnLine = (lineA.split('｜').pop() || '').trim();
 check(idOnLine === mkA.id, 'D-T01:概览行尾就是全长 id(改之前印 8 位短 id)');
 check(!/｜[0-9a-f]{8}$/.test(lineA), 'D-T01:行尾不再是 8 位短 id(短 id 无人解析,印它就是骗模型)');
-const byPrinted = await treeTool.execute({ action: 'members', id: idOnLine }, {});
+const byPrinted = await treeTool.execute({ action: 'members', id: idOnLine }, topExec);
 check(byPrinted.ok === true && byPrinted.id === mkA.id, 'D-T01:照概览行尾的 id 调 members 能命中(改之前必 no-match)');
-const renPrinted = await editTool.execute({ action: 'rename', id: idOnLine, name: '回归验证枝A', reason: 'D-T01 照着行尾的 id 改名' }, {});
+const renPrinted = await editTool.execute({ action: 'rename', id: idOnLine, name: '回归验证枝A', reason: 'D-T01 照着行尾的 id 改名' }, topExec);
 check(renPrinted.ok === true, 'D-T01:照概览行尾的 id 改名也能命中(改之前必 no-match)');
 check(Array.isArray(treeR.links) && treeR.links.length >= 1, 'E3:tree 回传连边(连边动作从此可自查)');
 check((treeR.links || []).every((l) => memReal.listBranches().some((b) => b.id === l.from)),
@@ -282,12 +365,12 @@ check((treeR.links || []).every((l) => memReal.listBranches().some((b) => b.id =
 check(!hasUndef(treeR), 'E1:tree 回执无 undefined');
 
 // B2:传枝名当 id → no-match(此前静默回「0 条会话(暂无)」,看起来就像空枝)
-const byName = await treeTool.execute({ action: 'members', id: '回归验证枝A' }, {});
+const byName = await treeTool.execute({ action: 'members', id: '回归验证枝A' }, topExec);
 check(byName.ok === false && byName.reason === 'no-match', 'B2:传枝名 → no-match,不再静默 0 条');
 check(/全长 id/.test(treeTool.output.render({}, byName)[0].text),
   'D-T01:no-match 的提示语与印出来的 id 同口径(不再教"用概览行尾那 8 位")');
 // B3:limit 生效(此前写死 slice(0,40))
-const memR3 = await treeTool.execute({ action: 'members', id: mkA.id, limit: 5 }, {});
+const memR3 = await treeTool.execute({ action: 'members', id: mkA.id, limit: 5 }, topExec);
 check(memR3.ok === true && (memR3.members || []).length <= 5, 'B3:members 遵守 limit');
 check(Number.isFinite(Number(memR3.shown)), 'B3:members 回执带 shown(截断可被显式说明)');
 // B1:计数的取法必须落在 .members 那一层(实测报告定位到的根因)
@@ -299,14 +382,14 @@ check(/const LINK_KINDS/.test(src), 'E2 护栏:边类型白名单存在');
 
 // ---- D-T02(1.5.1 红蓝对抗 · 红队 D):link/unlink 必须校验两端存在性
 // 此前 `link deadbeef ↔ cafebabe` 回 ok:true 并真落 vein_link(悬空边),只在渲染/对账时才炸。
-const bogus = await editTool.execute({ action: 'link', id: 'deadbeef', to: 'cafebabe', reason: 'D-T02 悬空连边回归门' }, {});
+const bogus = await editTool.execute({ action: 'link', id: 'deadbeef', to: 'cafebabe', reason: 'D-T02 悬空连边回归门' }, topExec);
 check(bogus.ok === false && bogus.reason === 'no-match', 'D-T02:悬空连边被拒(改之前 ok:true)');
 check(Array.isArray(bogus.missing) && bogus.missing.length === 2, 'D-T02:回执点名两端都找不到(不必猜是哪一端)');
 check(!memReal.listVeinLinks().some((l) => l.from === 'deadbeef' || l.to === 'cafebabe'), 'D-T02:库里零悬空边');
 check(/找不到这些 id/.test(editTool.output.render({}, bogus)[0].text), 'D-T02:回执把找不到的 id 念出来');
-const bogusUn = await editTool.execute({ action: 'unlink', id: 'deadbeef', to: 'cafebabe', reason: 'D-T02 断一条不存在的边' }, {});
+const bogusUn = await editTool.execute({ action: 'unlink', id: 'deadbeef', to: 'cafebabe', reason: 'D-T02 断一条不存在的边' }, topExec);
 check(bogusUn.ok === false && bogusUn.reason === 'no-match', 'D-T02:断不存在的边 → no-match(不再写假留痕)');
-check((await editTool.execute({ action: 'link', id: mkA.id, to: mkA.id, reason: 'D-T02 自连边' }, {})).reason === 'bad-arg',
+check((await editTool.execute({ action: 'link', id: mkA.id, to: mkA.id, reason: 'D-T02 自连边' }, topExec)).reason === 'bad-arg',
   'D-T02:自连边是 bad-arg(参数问题与"找不到枝"分开报)');
 // 失败路径也要认得自己是谁(本轮补):render 的 no-match 措辞按 action 分流(连边没落 / 断边没得断),
 // 而 handler 的失败分支此前不回传 `action` ⇒ `v.action === 'unlink'` 恒为假,断一条不存在的边
@@ -317,7 +400,7 @@ check(/这条边也不在/.test(bogusUnText) && !/没有落这条边/.test(bogus
   'D-T02:断不存在的边 → 回执说"没有任何东西被断开",不再借用连边的措辞 —— 实际:' + JSON.stringify(bogusUnText.slice(0, 70)));
 
 // ---- D-T03:weight 回执必须说**库里的值**(此前用入参覆盖:请求 99、库存 2、回执说 99)
-const w99 = await editTool.execute({ action: 'weight', id: mkA.id, weightScale: 99, reason: 'D-T03 越界权重回归门' }, {});
+const w99 = await editTool.execute({ action: 'weight', id: mkA.id, weightScale: 99, reason: 'D-T03 越界权重回归门' }, topExec);
 const w99stored = Number((memReal.listBranches().find((b) => b.id === mkA.id) || {}).weightScale);
 const w99text = editTool.output.render({}, w99)[0].text;
 check(w99.ok === true && Number(w99.weightScale) === 2, 'D-T03:回执回传库里的夹取值 2(改之前回 99)');
@@ -336,10 +419,10 @@ check(Number(w99.stored) === w99stored && Number(w99.weightScale) === w99stored,
   'D-T03:回执里的 2 与 branch 表里的真值是同一个数(写后读回 stored=' + w99.stored + ')');
 
 // ---- D-T05:非空枝删除的 impact 闸门(此前 why 表没有 not-empty 键 ⇒ impact 四个数字被整个丢掉)
-const mkP = await editTool.execute({ action: 'create', name: '回归验证父枝', reason: 'D-T05 造一条非空枝' }, {});
-const mkC = await editTool.execute({ action: 'create', name: '回归验证子枝', parentId: mkP.id, reason: 'D-T05 给父枝加子枝' }, {});
+const mkP = await editTool.execute({ action: 'create', name: '回归验证父枝', reason: 'D-T05 造一条非空枝' }, topExec);
+const mkC = await editTool.execute({ action: 'create', name: '回归验证子枝', parentId: mkP.id, reason: 'D-T05 给父枝加子枝' }, topExec);
 check(mkC.ok === true && mkC.parentId === mkP.id, 'D-T05 前置:子枝挂在父枝下(父枝因此非空)');
-const delNE = await editTool.execute({ action: 'delete', id: mkP.id, reason: 'D-T05 非空枝不给 force' }, {});
+const delNE = await editTool.execute({ action: 'delete', id: mkP.id, reason: 'D-T05 非空枝不给 force' }, topExec);
 const delNEtext = editTool.output.render({}, delNE)[0].text;
 check(delNE.ok === false && delNE.reason === 'not-empty', 'D-T05:非空枝不给 force → 仍然拒绝(闸门本身没坏)');
 check(Number((delNE.impact || {}).children) === 1, 'D-T05:impact 落在返回值里');
@@ -347,7 +430,7 @@ check(/子枝 1 条/.test(delNEtext) && /force/.test(delNEtext) && /回退到主
   'D-T05:回执念出影响面并说明 force 的真实后果(改之前只有「未执行(not-empty)」)');
 check(memReal.listBranches().some((b) => b.id === mkP.id), 'D-T05:拒绝后枝还在(库没有变化)');
 // 死键 is-trunk → 真值 trunk-immutable(此前主干被拒时回执只会吐「未执行(trunk-immutable)」)
-const delTrunk = await editTool.execute({ action: 'delete', id: 'trunk', reason: 'D-T05 主干守卫文案回归门' }, {});
+const delTrunk = await editTool.execute({ action: 'delete', id: 'trunk', reason: 'D-T05 主干守卫文案回归门' }, topExec);
 check(delTrunk.ok === false && delTrunk.reason === 'trunk-immutable', 'D-T05:删主干 → trunk-immutable');
 check(/主干不能删/.test(editTool.output.render({}, delTrunk)[0].text), 'D-T05:trunk-immutable 有中文解释(is-trunk 是死键)');
 // D-T05 的**成功路径**那一半(本轮补,报告里没有):force 真删成之后,回执必须说清它动了什么 ——
@@ -358,7 +441,7 @@ const nowIso2 = new Date().toISOString();
 memReal.db.prepare('INSERT INTO session_meta (session_id,mode,mode_updated_at,archived,raw_seq,branch_id) VALUES (?,?,?,0,?,?)')
   .run('t-force-1', 'work', nowIso2, 1, mkP.id);
 memReal.assignConv('dsweb', 't-force-conv', mkP.id); // 非 dsh 源才落 conv_branch(条目归属)
-const delF = await editTool.execute({ action: 'delete', id: mkP.id, force: true, reason: 'D-T05 force 删非空枝回归门' }, {});
+const delF = await editTool.execute({ action: 'delete', id: mkP.id, force: true, reason: 'D-T05 force 删非空枝回归门' }, topExec);
 const delFtext = editTool.output.render({}, delF)[0].text;
 check(delF.ok === true && Number((delF.impact || {}).children) === 1 && Number((delF.impact || {}).sessions) === 1
   && Number((delF.impact || {}).convs) === 1, 'D-T05:force 删成功,影响面仍在回执数据里(子枝1/会话1/条目1)');
@@ -378,17 +461,17 @@ check(['no-branch', 'bad-id', 'db'].every((k) => src.includes("'" + k + "':")),
   'D-T05 家族:产生的每个 reason 都有回执文本(no-branch / bad-id / db 不缺键)');
 
 // ---- D-T06:reparent 缺 parentId 不再静默挂主干(此前 ok:true + 留痕 after:'' ⇒ 注入面「挪到了「?」下」)
-const mkV = await editTool.execute({ action: 'create', name: '回归验证主脉V', kind: 'vein', reason: 'D-T06 造一个非主干父' }, {});
-const mkD = await editTool.execute({ action: 'create', name: '回归验证枝D', parentId: mkV.id, reason: 'D-T06 把枝挂在主脉下' }, {});
+const mkV = await editTool.execute({ action: 'create', name: '回归验证主脉V', kind: 'vein', reason: 'D-T06 造一个非主干父' }, topExec);
+const mkD = await editTool.execute({ action: 'create', name: '回归验证枝D', parentId: mkV.id, reason: 'D-T06 把枝挂在主脉下' }, topExec);
 check(mkV.ok === true && mkD.ok === true && mkD.parentId === mkV.id, 'D-T06 前置:枝挂在主脉下(不是主干)');
 check(checkBranchEdit({ action: 'reparent', id: 'br:x', reason: '缺父参数' }).reason === 'no-parent-id',
   'D-T06:参数侧就拒绝缺 parentId(no-parent-id)');
-const rpNo = await editTool.execute({ action: 'reparent', id: mkD.id, reason: 'D-T06 缺父并脉' }, {});
+const rpNo = await editTool.execute({ action: 'reparent', id: mkD.id, reason: 'D-T06 缺父并脉' }, topExec);
 check(rpNo.ok === false && rpNo.reason === 'no-parent-id', 'D-T06:缺 parentId 不执行(改之前 ok:true 且真挪走)');
 check((memReal.listBranches().find((b) => b.id === mkD.id) || {}).parentId === mkV.id,
   'D-T06:枝仍在原父下(没有静默挂主干)');
 check(/parentId/.test(editTool.output.render({}, rpNo)[0].text), 'D-T06:回执说明要显式给 parentId(挂主干就传 trunk)');
-const rpTrunk = await editTool.execute({ action: 'reparent', id: mkD.id, parentId: 'trunk', reason: 'D-T06 显式挂回主干' }, {});
+const rpTrunk = await editTool.execute({ action: 'reparent', id: mkD.id, parentId: 'trunk', reason: 'D-T06 显式挂回主干' }, topExec);
 check(rpTrunk.ok === true && rpTrunk.parentId === 'trunk'
   && (memReal.listBranches().find((b) => b.id === mkD.id) || {}).parentId === 'trunk',
   'D-T06:显式传 trunk 才真的挂主干(回执 parentId = 真父,不是空串)');
@@ -405,7 +488,7 @@ check(checkForget({ action: 'forget', source: 'vein', convId: 'vein:x', reason: 
 check(checkBackfill({ action: 'restore', name: 'a', source: '乱写', reason: '回灌到乱来源域' }).reason === 'bad-source',
   'B-11:memory_backfill 的 source 走同一份白名单');
 const forgetTool = reg2.find((s) => s.name === TOOL_MEMORY_FORGET);
-const fGhost = await forgetTool.execute({ action: 'forget', source: 'dsh', convId: 'sess-不存在', reason: 'D-T07 忘掉不存在的一条' }, {});
+const fGhost = await forgetTool.execute({ action: 'forget', source: 'dsh', convId: 'sess-不存在', reason: 'D-T07 忘掉不存在的一条' }, topExec);
 check(fGhost.ok === false && fGhost.reason === 'no-such-entry', 'D-T07:不存在的条目 → no-such-entry(改之前 ok:true)');
 check(!memReal.listForgotten({ limit: 50 }).some((f) => f.convId === 'sess-不存在'), 'D-T07:没有留下永不召回的 forgotten 行');
 // 正例:真条目必须仍然忘得掉(存在性闸不能误伤),而且要能撤销
@@ -415,15 +498,15 @@ memReal.db.prepare('INSERT INTO session_meta (session_id,mode,mode_updated_at,ar
 memReal.db.prepare('INSERT INTO dsh_turns_raw (session_id,seq,role,ts,model,text) VALUES (?,?,?,?,?,?)')
   .run('t-forget-1', 1, 'user', nowIso, 'm', '要被忘掉的一轮');
 memReal.upsertOverview({ source: 'dsh', conv_id: 't-forget-1', title: '待忘条目', summary: '摘要' });
-const fReal = await forgetTool.execute({ action: 'forget', source: 'dsh', convId: 't-forget-1', reason: 'D-T07 正例:真条目' }, {});
+const fReal = await forgetTool.execute({ action: 'forget', source: 'dsh', convId: 't-forget-1', reason: 'D-T07 正例:真条目' }, topExec);
 check(fReal.ok === true && Number(fReal.turns) === 1, 'D-T07:真条目仍然忘得掉(归档 1 轮)');
 check(memReal.listForgotten({ limit: 50 }).some((f) => f.convId === 't-forget-1'), 'D-T07:真条目落了 forgotten 标记');
-const fUndo = await forgetTool.execute({ action: 'undo', source: 'dsh', convId: 't-forget-1', reason: 'D-T07 撤销遗忘' }, {});
+const fUndo = await forgetTool.execute({ action: 'undo', source: 'dsh', convId: 't-forget-1', reason: 'D-T07 撤销遗忘' }, topExec);
 check(fUndo.ok === true && Number(fUndo.removed) === 1, 'D-T07:undo 清掉标记(可逆)');
 // B-05 的调用侧闸门(顺带,同属"闸门失效"一族):只剩标题的空壳过得了存在性检查,
 // 但归档里什么都没有(0 轮 + 无正文 + 无会话元数据)⇒ 不许打标记,且回执要说清是"归档空了"。
 memReal.upsertOverview({ source: 'dsh', conv_id: 't-shell-1', title: '只剩标题的空壳', category: 'daily', overview_ok: true });
-const fShell = await forgetTool.execute({ action: 'forget', source: 'dsh', convId: 't-shell-1', reason: 'B-05 空归档回归门' }, {});
+const fShell = await forgetTool.execute({ action: 'forget', source: 'dsh', convId: 't-shell-1', reason: 'B-05 空归档回归门' }, topExec);
 check(fShell.ok === false && fShell.reason === 'empty-archive', 'B-05:归档里什么都没保住 → empty-archive(不打标记)');
 check(!memReal.listForgotten({ limit: 50 }).some((f) => f.convId === 't-shell-1'), 'B-05:空归档不落 forgotten 行');
 const fShellText = forgetTool.output.render({}, fShell)[0].text;
@@ -437,7 +520,7 @@ check(/没有任何内容/.test(fShellText) && !/未执行\(/.test(fShellText),
 //   B-05 的真正实害是「**空**归档换来一条永久标记」—— 那条由第一路(0 轮 + 概述无正文 +
 //   元数据空壳)继续挡着,这里放行不碰它。判据收在 `archive.js` 的 `empty`(空壳 `raw_seq` 不算内容)。
 memReal.upsertOverview({ source: 'dsh', conv_id: 't-sum-only', title: '只有概述正文的条目', summary: '一段真实存在的概述正文' });
-const fSum = await forgetTool.execute({ action: 'forget', source: 'dsh', convId: 't-sum-only', reason: 'B-05 第二路:概述在原文空' }, {});
+const fSum = await forgetTool.execute({ action: 'forget', source: 'dsh', convId: 't-sum-only', reason: 'B-05 第二路:概述在原文空' }, topExec);
 const fSumText = forgetTool.output.render({}, fSum)[0].text;
 check(fSum.ok === true,
   '★ B-05 第二路:概述在、原文 0 轮 → **放行**(归档里确实保住了那段正文,忘得掉也回得来):'
@@ -448,13 +531,13 @@ check(!/没有任何内容/.test(fSumText) && !/概述也没有正文/.test(fSum
   '★ B-05 第二路:回执不许说"归档里什么都没有"(那段正文就在 overview.json 里)—— 实际:' + JSON.stringify(fSumText.slice(0, 70)));
 
 // 收尾:拆掉回归用的枝,不给库留垃圾
-await editTool.execute({ action: 'unlink', id: mkA.id, to: mkB.id, reason: '回归验证收尾' }, {});
-await editTool.execute({ action: 'delete', id: mkC.id, reason: '回归验证收尾清理' }, {});
-await editTool.execute({ action: 'delete', id: mkP.id, reason: '回归验证收尾清理' }, {});
-await editTool.execute({ action: 'delete', id: mkD.id, reason: '回归验证收尾清理' }, {});
-await editTool.execute({ action: 'delete', id: mkV.id, reason: '回归验证收尾清理' }, {});
-await editTool.execute({ action: 'delete', id: mkB.id, reason: '回归验证收尾清理' }, {});
-await editTool.execute({ action: 'delete', id: mkA.id, reason: '回归验证收尾清理' }, {});
+await editTool.execute({ action: 'unlink', id: mkA.id, to: mkB.id, reason: '回归验证收尾' }, topExec);
+await editTool.execute({ action: 'delete', id: mkC.id, reason: '回归验证收尾清理' }, topExec);
+await editTool.execute({ action: 'delete', id: mkP.id, reason: '回归验证收尾清理' }, topExec);
+await editTool.execute({ action: 'delete', id: mkD.id, reason: '回归验证收尾清理' }, topExec);
+await editTool.execute({ action: 'delete', id: mkV.id, reason: '回归验证收尾清理' }, topExec);
+await editTool.execute({ action: 'delete', id: mkB.id, reason: '回归验证收尾清理' }, topExec);
+await editTool.execute({ action: 'delete', id: mkA.id, reason: '回归验证收尾清理' }, topExec);
 check(!memReal.listBranches().some((b) => ['回归验证枝A', '回归验证枝B', '回归验证父枝', '回归验证子枝',
   '回归验证主脉V', '回归验证枝D'].includes(b.name)), '收尾:回归用的枝已清干净');
 
@@ -494,8 +577,12 @@ check(obBad.problems.some((p) => p.id === 'F-OUTBOUND-NOT-WHITELISTED'),
 // + tests/ 三个文件的离线替身 15 处);同日再从 23 提到 25(tests/auto-config.test.mjs 新加的
 // /auto HTTP 回归 2 处,都是本机 listen(0) 临时服务上的离线替身)。三次的逐处定性依据都写在
 // tools/compliance-spec.mjs 的 OUTBOUND 注释里。
-// 这里钉的是"基线没被顺手改掉",不是"基线等于某个固定的数" —— 改基线必须同批改这一行(2026-10-16 漏改过一次,套件红)。
-check(OUTBOUND.baseline === 25 && OUTBOUND.re.test(FETCH), `出站:基线 ${OUTBOUND.baseline} 处,模式对 ${FETCH} 有效`);
+// 2026-12-01 从 25 提到 26(tests/auto-config.test.mjs 的 `callBg` —— 同样是对 `listen(0)` 临时服务
+// 发的离线替身请求,`base` 由同文件 `wireBackground` 现场拼出;前一轮漏收,导致关①.6 同时报
+// F-OUTBOUND-NOT-WHITELISTED 与 F-OUTBOUND-DRIFT 两条红线,实际是同一处)。
+// 这里钉的是"基线没被顺手改掉",不是"基线等于某个固定的数" —— 改基线必须同批改这一行(2026-10-16 与
+// 2026-12-01 各漏改过一次,套件红)。
+check(OUTBOUND.baseline === 26 && OUTBOUND.re.test(FETCH), `出站:基线 ${OUTBOUND.baseline} 处,模式对 ${FETCH} 有效`);
 
 // 真实现状:README 的声明面(另一路 2026-09-26 已补齐 M1/M2/M3/M4;缺了会在这里点名)
 const { readFileSync: rf } = await import('node:fs');
@@ -542,7 +629,7 @@ check(REQUIRED.some((r) => r.file === 'PUBLISH-WORKFLOW.md' && r.id === 'C6-STOR
   // ⚠️ 2026-10-05 夜(A 方案):①档**默认走本地库**(毫秒级),所以这一节要测**宿主路**
   //   就必须显式传 `hostSearch:true` —— 不加它,`searchSessions` 根本不会被调用(实测 4 条断言当场变红)。
   //   本地路另有一组断言,见下面 9b。
-  const rr = await recTool.execute({ q: '记忆树', hostSearch: true }, { agent: { sessionId: 'self-sess' } });
+  const rr = await recTool.execute({ q: '记忆树', hostSearch: true }, { agent: { session: { header: {} }, sessionId: 'self-sess' } });
   check(rr.ok === true, '★ 检索档过 handler **不抛**(exec 被接住)—— 实际:' + JSON.stringify(rr).slice(0, 140));
   check(seen.query === '记忆树', 'query 原样传给宿主检索');
   check(Array.isArray(seen.filters) && seen.filters.length === 2, '两条件 eventFilters 照旧(只要对话事件 + 当前 surface)');
@@ -554,7 +641,7 @@ check(REQUIRED.some((r) => r.file === 'PUBLISH-WORKFLOW.md' && r.id === 'C6-STOR
     '★ 历史命中排在本会话之前(宿主给的"刚说的话"不再占头部)');
   // 无 exec ⇒ 不许抛(旧调用点/别的宿主版本形状不同也得活)
   const rr2 = await recTool.execute({ q: '记忆树', hostSearch: true }, undefined);
-  check(rr2.ok === true, '不给 exec 也不抛(selfId 退化为空 ⇒ 顺序与标注都不动)');
+  check(!rr2.ok && rr2.reason === 'unknown-identity-refused', '不给 exec 则安全拒绝,不抛错');
 
   // ── 9b) A 方案:①档**默认走本地库**,一次都不碰宿主 ——————————————————————
   //   依据(2026-10-05 夜实测):同一个查询本地 **2~45 毫秒**,宿主**每次 >20 秒**。
@@ -571,13 +658,13 @@ check(REQUIRED.some((r) => r.file === 'PUBLISH-WORKFLOW.md' && r.id === 'C6-STOR
   };
   registerLingTools(ctx4, { gate: gate2, memory: memReal, settings });
   const rec4 = reg4.find((s) => s.name === TOOL_RECALL);
-  const loc = await rec4.execute({ q: '记忆树' }, { agent: { sessionId: 'self-sess' } });
+  const loc = await rec4.execute({ q: '记忆树' }, { agent: { session: { header: {} }, sessionId: 'self-sess' } });
   check(loc.ok === true && loc.local === true, '★ A方案:①档默认走本地库(local:true)—— 实际:' + JSON.stringify({ ok: loc.ok, local: loc.local }).slice(0, 90));
   check(hostCalled === 0, '★ A方案:本地路**一次都不调用**宿主的 searchSessions');
   const locTxt = rec4.output.render({}, loc)[0].text;
   check(/本机库内原文层/.test(locTxt), '★ A方案:回执如实标注原文来源是"本机库内原文层"(残的那份要说清)');
   check(!/宿主检索超过/.test(locTxt), 'A方案:本地路不会出现"宿主超时"的文案');
-  const locH = await rec4.execute({ q: '记忆树', hostSearch: true }, { agent: { sessionId: 'self-sess' } });
+  const locH = await rec4.execute({ q: '记忆树', hostSearch: true }, { agent: { session: { header: {} }, sessionId: 'self-sess' } });
   check(hostCalled === 1 && locH.local !== true, '★ 显式 hostSearch:true 才走宿主(且只走一次)');
 }
 
@@ -601,12 +688,12 @@ check(REQUIRED.some((r) => r.file === 'PUBLISH-WORKFLOW.md' && r.id === 'C6-STOR
   const tResolve = regS.find((s) => s.name === TOOL_HABIT_RESOLVE);
   const before = JSON.stringify({ r: rulesOf(sLocked), h: habitsPendingOf(sLocked), a: habitsOf(sLocked) });
 
-  const b1 = await tRule.execute({ rule: '定型之后偷偷加的一条规矩', quote: '就当他说过这句话' }, {});
+  const b1 = await tRule.execute({ rule: '定型之后偷偷加的一条规矩', quote: '就当他说过这句话' }, topExec);
   check(b1.ok === false && b1.reason === 'sealed', '★F1 定型后 rule_add 拒(reason=sealed;实际 ' + JSON.stringify(b1).slice(0, 90) + ')');
   check(/面板|承诺句/.test(String(b1.message || '')), '★F1 拒绝文案把他指回面板输入承诺句(不做哑拒)');
-  const b2 = await tHabit.execute({ habit: '定型之后偷偷提的一个习惯' }, {});
+  const b2 = await tHabit.execute({ habit: '定型之后偷偷提的一个习惯' }, topExec);
   check(b2.ok === false && b2.reason === 'sealed', '★F1 定型后 habit_propose 拒(与 HTTP 面 /persona/habit 同口径)');
-  const b3 = await tResolve.execute({ action: 'accept' }, {});
+  const b3 = await tResolve.execute({ action: 'accept' }, topExec);
   check(b3.ok === false && b3.reason === 'sealed', '★F1 定型后 habit_resolve 拒(队列里明明有一条可采纳的,也不许它代确认)');
   const after = JSON.stringify({ r: rulesOf(sLocked), h: habitsPendingOf(sLocked), a: habitsOf(sLocked) });
   check(before === after, '★F1 三次拒绝后人格一个字都没变(前后逐字相等)');
@@ -617,7 +704,7 @@ check(REQUIRED.some((r) => r.file === 'PUBLISH-WORKFLOW.md' && r.id === 'C6-STOR
   const regO = [];
   registerLingTools({ tools: { register: (spec) => { regO.push(spec); return () => {}; } } }, { gate: gate2, memory: memReal, settings: sOpen });
   const oRule = regO.find((s) => s.name === TOOL_RULE_ADD);
-  const o1 = await oRule.execute({ rule: '未定型时照常记规矩', quote: '以后都先给结论' }, {});
+  const o1 = await oRule.execute({ rule: '未定型时照常记规矩', quote: '以后都先给结论' }, topExec);
   check(o1.ok === true && rulesOf(sOpen).length === 1, 'F1 负对照:未定型 ⇒ 工具照常写入(与 1.7.2 行为逐字一致)');
 
   // ⑤ fail-open 口径:设置读不出来时**门不拦、也不误判成 sealed** —— 与 surgery.js 1.5 逃生开关
@@ -628,9 +715,9 @@ check(REQUIRED.some((r) => r.file === 'PUBLISH-WORKFLOW.md' && r.id === 'C6-STOR
   registerLingTools({ tools: { register: (spec) => { regX.push(spec); return () => {}; } } },
     { gate: gate2, memory: memReal, settings: { get: () => { throw new Error('settings exploded'); } } });
   const xRule = regX.find((s) => s.name === TOOL_RULE_ADD);
-  const x1 = await xRule.execute({ rule: '设置炸了也不该被误判成定型', quote: '以后都先给结论' }, {});
+  const x1 = await xRule.execute({ rule: '设置炸了也不该被误判成定型', quote: '以后都先给结论' }, topExec);
   check(x1.reason !== 'sealed', 'F1:设置读失败 ⇒ 门**不误判为 sealed**(fail-open,与手术门同一逃生口径;实际 ' + JSON.stringify(x1).slice(0, 80) + ')');
 }
 
-console.log(ok ? '会话内工具 全部通过 ✓' : '存在失败 ✗');
+console.log(ok ? `会话内工具 全部通过 ✓ (${passed} assertions)` : '存在失败 ✗');
 process.exit(ok ? 0 : 1);

@@ -73,23 +73,65 @@ section('4) skills 服务就绪');
   const seen = [];
   const mock = {
     skills: {
-      register(skill) {
-        seen.push(skill);
+      // 2026-11-28 需求变更:注册从 `skills.register()` 改为 `registerProvider()` ——
+      //   只有 provider 的 `list(options)` 收得到 `scope: agent`,才能按身份过滤。
+      registerProvider(create) {
+        const provider = create({});
+        seen.push(provider);
         return () => {
-          skill.__disposed = true;
+          provider.__disposed = true;
         };
       },
     },
   };
+  const TOP = { session: { id: 't-top', header: {} } };
+  const SUB = { session: { id: 't-sub', header: { origin: 'subagent' } } };
+
   const disposers = registerClockSkill(mock);
-  eq(seen.length, 1, '注册恰好一次');
-  const s = seen[0] || {};
-  eq(s.name, 'clock', '注册名');
-  eq(s.source, 'bundled', '来源标为 bundled');
-  eq(s.content, CLOCK_SKILL_CONTENT, '正文原样传入');
-  eq(s.description, CLOCK_SKILL_DESCRIPTION, '描述原样传入');
-  eq(s.whenToUse, CLOCK_SKILL_WHEN_TO_USE, 'whenToUse 原样传入');
-  ok(!('invocation' in s), '不传 invocation(交注册表补默认:模型与用户都可调)');
+  eq(seen.length, 1, '注册恰好一个 provider');
+  const p = seen[0] || {};
+  eq(p.name, 'dsh-ling-clock', 'provider 名带 dsh-ling- 前缀(避开宿主 runtime provider)');
+
+  // ⚠️ 2026-11-28 蓝队(blue-zero-inject)抓到的阻断点:宿主 `waitWithAbort`
+  //   (dsh-skill/lib/index.js:525-543)在**带 AbortSignal** 时直接调 `promise.then(...)`
+  //   ⇒ list/get **必须返回 Promise**。同步返回会导致整条 provider 被 skipped,
+  //   那会把 top/fork 的技能也一起滤掉(比"子代理看不见"严重得多)。
+  //   下面这条断言就是防它复发 —— 别改成同步返回。
+  const topListP = p.list({ scope: TOP });
+  ok(typeof topListP?.then === 'function', 'list() 必须返回 Promise(宿主 .then 契约)');
+  const topList = await topListP;
+  eq(Array.isArray(topList), true, 'list() 解出数组');
+  eq(topList.length, 1, '顶层能看到 1 条 clock 候选');
+  const c = topList[0] || {};
+  eq(c.name, 'clock', '候选名 = clock');
+  eq(c.source, 'bundled', '来源标为 bundled');
+  eq(c.rank, 250, 'rank 沿用 RUNTIME_RANK(250),与改前同优先级');
+  eq(c.provider, 'dsh-ling-clock', '候选 provider 必须与 provider 名一致(宿主校验要求)');
+  eq(c.description, CLOCK_SKILL_DESCRIPTION, '描述原样传入');
+  eq(c.whenToUse, CLOCK_SKILL_WHEN_TO_USE, 'whenToUse 原样传入');
+  eq(c.invocation, { modelInvocable: true, userInvocable: true }, '调用策略与旧 runtime 默认一致');
+  ok(!('content' in c), '候选不带正文(目录只常驻 name+description)');
+
+  const topDefP = p.get(c, { scope: TOP });
+  ok(typeof topDefP?.then === 'function', 'get() 必须返回 Promise(宿主 .then 契约)');
+  const topDef = await topDefP;
+  ok(topDef && typeof topDef === 'object', '顶层 get() 拿得到定义');
+  eq(topDef.content, CLOCK_SKILL_CONTENT, '正文原样返回');
+  eq(topDef.provider, 'runtime', '定义仍标 runtime(与改前逐字相同,正文渲染不变)');
+
+  // ── 核心断言(2026-11-28 需求变更):子代理在目录里看不到它 ────────────────────
+  // 蓝队指出:`await` 对**非 Promise** 也照收,所以 sub 分支若错误地返回同步 `[]`/`undefined`,
+  //   单靠 await 抓不到 —— 必须在 sub 分支上**单独断言 thenable**。
+  const subListP = p.list({ scope: SUB });
+  ok(typeof subListP?.then === 'function', '子代理分支 list() 也必须返回 Promise(否则宿主 .then 会炸)');
+  eq((await subListP).length, 0, '子代理 list() 为空:看不到 clock 摘要');
+  const subGetP = p.get(c, { scope: SUB });
+  ok(typeof subGetP?.then === 'function', '子代理分支 get() 也必须返回 Promise');
+  eq(await subGetP, undefined, '子代理 get() 为 undefined');
+
+  const unknown = { scope: { session: { id: 'x' } } };
+  eq(await p.list(unknown), [], '无 header 不列候选');
+  eq(await p.get(c, unknown), undefined, '无 header 即使持有有效候选也不能加载');
 
   // 两次独立调用 = 两次注册。这是**正确语义**:插件重载时旧的 disposer 先释放,
   // 新的调用必须能重新注册;若做成跨调用幂等,重载后就再也挂不上了。
@@ -113,11 +155,12 @@ section('5) ctx.inject 路径');
       eq(Array.isArray(services), true, 'inject 收到服务名数组');
       eq(services[0], 'skills', '注入的正是 skills');
       // 服务必须从回调参数取(走闭包 ctx 会报 without inject)
-      cb({ skills: { register(s) { seen2.push(s); return () => {}; } } });
+      // 2026-11-28:注册形态改为 registerProvider(按 scope 过滤)
+      cb({ skills: { registerProvider(create) { seen2.push(create({})); return () => {}; } } });
     },
   };
   const list2 = registerClockSkill(mock2);
-  eq(seen2.length, 1, 'inject 回调内注册一次');
+  eq(seen2.length, 1, 'inject 回调内注册一个 provider');
   ok(list2.length >= 1, '仍留下定时器 disposer 兜底');
   for (const d of list2) d();
   ok(true, '释放不抛错');

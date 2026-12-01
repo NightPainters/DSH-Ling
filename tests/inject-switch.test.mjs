@@ -399,12 +399,48 @@ section('索引层 skill 随「记忆与图书馆」开关');
 {
   const { registerIndexSkill } = await imp('lib/host/deep-index-skill.js');
   let registered = 0;
-  const fakeCtx = { skills: { register: () => { registered += 1; return () => {}; } } };
+  let provider = null;
+  // 2026-11-28 需求变更:注册形态改为 `registerProvider()` —— 只有 provider 的
+  //   `list(options)` 收得到 `scope: agent`,才能按身份把子代理挡在目录外。
+  const fakeCtx = {
+    skills: {
+      registerProvider: (create) => {
+        registered += 1;
+        provider = create({});
+        return () => {};
+      },
+    },
+  };
   const off = registerIndexSkill(fakeCtx, { enabled: false });
   check(Array.isArray(off) && off.length === 0, '关着:不注册、也不留 disposer');
-  check(registered === 0, '关着:skills.register 一次都没被调用');
+  check(registered === 0, '关着:registerProvider 一次都没被调用');
   registerIndexSkill(fakeCtx, { enabled: true });
   check(registered === 1, '开着:正常注册一次');
+  // 2026-11-28:子代理在目录里看不到 memory-index(与 clock skill 同一道过滤)
+  if (provider && typeof provider.list === 'function') {
+    const mkTop = { session: { id: 't-idx', header: {} } };
+    const mkSub = { session: { id: 't-idx', header: { origin: 'subagent' } } };
+    // 2026-11-28:list/get 必须返回 Promise(宿主 waitWithAbort 带 signal 时直接 .then)。
+    // 蓝队提醒:`await` 对非 Promise 也照收 ⇒ **两个分支都要显式断言 thenable**。
+    const topP = provider.list({ scope: mkTop });
+    check(typeof topP?.then === 'function', '顶层 list() 必须返回 Promise(宿主 .then 契约)');
+    const topList = await topP;
+    const subP = provider.list({ scope: mkSub });
+    check(typeof subP?.then === 'function', '子代理分支 list() 也必须返回 Promise');
+    const subList = await subP;
+    check(Array.isArray(topList) && topList.length === 1, '顶层能看到 memory-index 候选');
+    check(Array.isArray(subList) && subList.length === 0, '子代理看不到 memory-index(2026-11-28 需求变更)');
+
+    // get 也要覆盖(蓝队指出 inject-switch 原先只测了 list)
+    const defTopP = provider.get(topList[0], { scope: mkTop });
+    check(typeof defTopP?.then === 'function', '顶层 get() 必须返回 Promise');
+    check(Boolean(await defTopP), '顶层 get() 拿得到定义');
+    const defSubP = provider.get(topList[0], { scope: mkSub });
+    check(typeof defSubP?.then === 'function', '子代理分支 get() 也必须返回 Promise');
+    check((await defSubP) === undefined, '子代理 get() 严格 undefined(即便用 top 的候选)');
+  } else {
+    check(false, 'registerProvider 未交回可用的 provider 实例');
+  }
   // 接线判据:index.js 必须真的把开关传下去(否则上面的函数再对也没人用)
   const idx = readFileSync(join(root, 'lib/index.js'), 'utf8');
   // 允许 `{` 与 `enabled:` 之间夹注释(1.7.3 夜在两者之间写了离场判据的说明)—— 判的是"传了参数",不是格式

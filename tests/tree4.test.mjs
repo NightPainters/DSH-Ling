@@ -135,8 +135,11 @@ check(/function treeLines\(memory, \{ maxLines = 60, maxSessions = 0 \} = \{\}\)
   'treeLines 默认参数 maxSessions=0(源码护栏;verify M2 缺口:改成 5 必须变红)');
 
 // ── 4) 默认输出:逐字旧行为(零回归的口径面)──────────────────────────────
+// 2026-11-30:工具执行期闸改为白名单，exec 需带 agent；header:{} 表示 top
+const topExec = { agent: { session: { id: 'fixture-tree4', header: {} } } };
 const tool = toolOf(db);
-const r0 = await tool.execute({ action: 'tree' }, {});
+// 2026-11-30:工具执行期闸改为白名单，exec 需带 agent；header:{} 表示 top
+const r0 = await tool.execute({ action: 'tree' }, topExec);
 check(r0.ok === true && r0.sessions === undefined, '默认回执没有 sessions 字段(不新增可见字段)');
 check(r0.sessionLinesCut === undefined, '默认回执没有 sessionLinesCut 字段(它只在 sessions 模式可能出现)');
 check(r0.branches === 5 && r0.lines.length === 5, '默认:5 条枝 = 5 行(1 节点 1 行,旧行为)');
@@ -150,7 +153,8 @@ check(t0.includes('记忆树概览(共 5 条枝') && t0.includes('▣ 主干｜�
 check(!t0.includes('…另有') && !t0.includes('显示已达上限'), '默认:没有第 4 层提示语');
 
 // ── 5) sessions:true:会话节点 + 同口径双计数 ─────────────────────────────
-const r1 = await tool.execute({ action: 'tree', sessions: true }, {});
+// 2026-11-30:工具执行期闸改为白名单，exec 需带 agent；header:{} 表示 top
+const r1 = await tool.execute({ action: 'tree', sessions: true }, topExec);
 check(r1.ok === true && r1.sessions === true, 'sessions:true 回执带标记');
 check(r1.truncated === false, 'sessions:true 未撞上限 ⇒ truncated=false');
 check(r1.lines.length <= 160, 'sessions:true 总行数 ≤ maxLines(160),实际 ' + r1.lines.length);
@@ -187,7 +191,8 @@ for (let i = 0; i < 7; i += 1) {
 db2.upsertOverview({ source: 'dsweb', conv_id: 'w9', title: '一条非会话条目', category: 'knowledge', summary: 'x', overview_ok: true });
 db2.setConvBranch('dsweb', 'w9', 'br:many'); // members(8) > sessions(7) —— 条目绝不能进会话行/「另有」
 const tool2 = toolOf(db2);
-const r2 = await tool2.execute({ action: 'tree', sessions: true }, {});
+// 2026-11-30:工具执行期闸改为白名单，exec 需带 agent；header:{} 表示 top
+const r2 = await tool2.execute({ action: 'tree', sessions: true }, topExec);
 const manyLine = r2.lines.find((l) => l.includes('多会话枝')) || '';
 check(/多会话枝｜会话 7 · 条目 1｜br:many$/.test(manyLine), '另有用例:枝行 = 会话 7 · 条目 1,实际 ' + JSON.stringify(manyLine));
 const rows2 = r2.lines.filter((l) => /^\s+[├└] /.test(l));
@@ -216,7 +221,8 @@ for (let b = 0; b < 30; b += 1) {
   }
 }
 const tool3 = toolOf(db3);
-const r3 = await tool3.execute({ action: 'tree', sessions: true }, {});
+// 2026-11-30:工具执行期闸改为白名单，exec 需带 agent；header:{} 表示 top
+const r3 = await tool3.execute({ action: 'tree', sessions: true }, topExec);
 check(r3.lines.length === 160, '截断:sessions 模式确实把预算吃满(is 160),实际 ' + r3.lines.length);
 check(r3.lines.length <= 160, '截断:总行数 ≤ maxLines(硬上限)');
 check(r3.branches === 31, '截断:branches 仍是全量枝数(31),实际 ' + r3.branches);
@@ -246,7 +252,8 @@ for (let b = 0; b < 23; b += 1) {
   }
 }
 const tool5 = toolOf(db5);
-const r5 = await tool5.execute({ action: 'tree', sessions: true }, {});
+// 2026-11-30:工具执行期闸改为白名单，exec 需带 agent；header:{} 表示 top
+const r5 = await tool5.execute({ action: 'tree', sessions: true }, topExec);
 check(r5.lines.length === 160 && r5.branches === 24,
   '会话行截断:160 行 / 24 枝,实际 ' + r5.lines.length + '/' + r5.branches);
 const branchRows5 = r5.lines.filter((l) => !/^\s+[├└] /.test(l));
@@ -273,7 +280,8 @@ const dir4 = mkdtempSync(join(tmpdir(), 'dsh-ling-tree4-default-cut-'));
 const db4 = new MemoryStore(join(dir4, 'm.db'));
 for (let b = 0; b < 65; b += 1) db4.createBranch({ id: 'br:d' + String(b).padStart(2, '0'), name: '默认截断枝' + b });
 const tool4 = toolOf(db4);
-const r4 = await tool4.execute({ action: 'tree' }, {});
+// 2026-11-30:工具执行期闸改为白名单，exec 需带 agent；header:{} 表示 top
+const r4 = await tool4.execute({ action: 'tree' }, topExec);
 check(r4.lines.length === 60 && r4.branches === 66 && r4.truncated === true,
   '默认截断:60 行 / 66 枝 / truncated=true(与改动前公式逐字等价),实际 '
     + r4.lines.length + '/' + r4.branches + '/' + r4.truncated);

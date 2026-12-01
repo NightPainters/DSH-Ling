@@ -368,7 +368,8 @@ const check = (c, m) => { if (!c) { ok = false; console.log('✗', m); } };
   // (renderRecall 曾在 `ok!==true` 时自己先拦,三句降级文案根本到不了模型眼前)。
   const receipt = async (db, args = { q: '记忆树' }) => {
     const tool = mkRecall(db);
-    const v = await tool.execute(args, {});
+    // 2026-11-30:工具执行期闸改为白名单，exec 需带 agent；header:{} 表示 top
+    const v = await tool.execute(args, { agent: { session: { id: 'fixture-recall-search', header: {} } } });
     const text = tool.output.render([args], v).map((x) => x.text).join('\n');
     return { v, text };
   };

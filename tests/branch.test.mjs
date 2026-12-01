@@ -85,6 +85,26 @@ const { SettingsFile } = await imp('lib/host/settings-file.js');
 const { EventEmitter } = await import('node:events');
 process.env.DSH_LING_GUARD = 'off'; // 栅栏不是本节要验的东西(guard.test.mjs 另有专测)
 const settings = new SettingsFile(join(dir, 'set')); // guardVerdict 会读 settings.get()(即便开关是 off)
+// S-13：同一有效消息分别送入启动、逐事件、差分路径；仅身份不同。
+{
+  const { wireLifecycle, captureSessionDiff } = await imp('lib/host/lifecycle.js');
+  const { FreezeGate } = await imp('lib/host/freeze.js');
+  const handlers = new Map(), gate = new FreezeGate();
+  const off = wireLifecycle({ on: (n, h) => { handlers.set(n, h); return () => handlers.delete(n); } }, gate, db, settings, { trackWorkspaces: ['*'] });
+  const event = { type: 'assistant/message', seq: 1, data: { content: '身份回归' } };
+  for (const [kind, allowed] of [['unknown', false], ['top', true]]) {
+    const id = 'identity-' + kind;
+    const session = { id, ...(allowed ? { header: {} } : {}), snapshotEvents: () => [{ ...event, seq: 2 }] };
+    handlers.get('agent/created')({ agent: { session } });
+    check(gate.snapshotIds().includes(id) === allowed, kind + ': 启动快照');
+    check(!!db.sessionMeta(id)?.started_at === allowed, kind + ': 启动元数据');
+    handlers.get('session/event')(session, event);
+    check(db.rawTurnCount(id) === Number(allowed), kind + ': 逐事件入库');
+    check(captureSessionDiff(db, session, settings) === Number(allowed), kind + ': 差分入库');
+    check(db.rawTurnCount(id) === (allowed ? 2 : 0), kind + ': 最终原文条数');
+  }
+  off();
+}
 const routes = new Map();
 const fakeServer = { register: (r) => { routes.set(r.path, r.handler); return () => routes.delete(r.path); } };
 const gateStub = {
