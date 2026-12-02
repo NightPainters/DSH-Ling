@@ -207,7 +207,8 @@ function boot({ running = [], services = null, throwOnProvide = false } = {}) {
   eq(r.ok, true, 'GUI 路径 ok');
   eq(memory._modes.get('gui-1'), 'life', 'GUI 路径写会话模式');
   eq(settings._raw().mode.lastMode, 'work', '★ GUI 路径不再改 lastMode(D2 解耦)');
-  eq(ctrl._calls[0].model, GLOBAL.model, 'GUI 路径仍用全局当前模型原样带回');
+  eq(ctrl._calls.length, 0, 'GUI 无会话读口时绝不选全局模型');
+  check(String(r.warning).includes('unknown-current-model'), 'GUI 返回未同步档位的明确 warning');
 }
 
 // ---------- 11) 源码级护栏:服务层不得自己把全局设成默认 ----------

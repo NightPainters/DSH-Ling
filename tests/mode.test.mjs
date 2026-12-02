@@ -57,9 +57,10 @@ function fakeGate(running = []) {
     _queued: queued,
   };
 }
-function fakeController() {
+function fakeController(selection) {
   const calls = [];
   return {
+    resolveAgent: async () => ({ agent: { model: { current: () => selection } } }),
     selectModel: async (req) => { calls.push(req); },
     _calls: calls,
   };
@@ -96,9 +97,9 @@ eq(resolveModeEffort({ mode: { mapping: { work: { effort: 'high' } } } }, 'work'
 {
   const memory = fakeMemory();
   const settings = fakeSettings({ mode: { lastMode: 'life', mapping: {} } });
-  const controller = fakeController();
+  const controller = fakeController(CUR);
   const ctx = fakeCtx({
-    agentDefaultModel: { currentSelection: () => ({ ...CUR }) },
+    agentDefaultModel: { currentSelection: () => ({ provider: 'global', model: 'default' }) },
     sessionController: controller,
   });
   const r = await applyModeToSession(ctx, fakeGate(), memory, settings, 'sess-1', 'work');
@@ -118,9 +119,9 @@ eq(resolveModeEffort({ mode: { mapping: { work: { effort: 'high' } } } }, 'work'
   // 生活模式:同一个当前模型,档位换成 high(M7 起默认 high,原为 low)
   const memory = fakeMemory();
   const settings = fakeSettings({ mode: { lastMode: 'work', mapping: {} } });
-  const controller = fakeController();
+  const controller = fakeController(CUR);
   const ctx = fakeCtx({
-    agentDefaultModel: { currentSelection: () => ({ ...CUR }) },
+    agentDefaultModel: { currentSelection: () => ({ provider: 'global', model: 'default' }) },
     sessionController: controller,
   });
   await applyModeToSession(ctx, fakeGate(), memory, settings, 'sess-2', 'life');
@@ -162,9 +163,9 @@ eq(resolveModeEffort({ mode: { mapping: { work: { effort: 'high' } } } }, 'work'
 {
   const memory = fakeMemory();
   const settings = fakeSettings({ mode: { lastMode: 'life', mapping: {} } });
-  const controller = fakeController();
+  const controller = fakeController(CUR);
   const ctx = fakeCtx({
-    agentDefaultModel: { currentSelection: () => ({ ...CUR }) },
+    agentDefaultModel: { currentSelection: () => ({ provider: 'global', model: 'default' }) },
     sessionController: controller,
   });
   const gate = fakeGate(['sess-run']);
@@ -181,7 +182,7 @@ eq(resolveModeEffort({ mode: { mapping: { work: { effort: 'high' } } } }, 'work'
   const settings = fakeSettings({ mode: { lastMode: 'life', mapping: {} } });
   const ctx = fakeCtx({
     agentDefaultModel: { currentSelection: () => ({ ...CUR }) },
-    sessionController: { selectModel: async () => { throw new Error('model busy'); } },
+    sessionController: { ...fakeController(CUR), selectModel: async () => { throw new Error('model busy'); } },
   });
   const r = await silent(() => applyModeToSession(ctx, fakeGate(), memory, settings, 'sess-5', 'work'));
   check(r.ok === true, '平台拒绝仍返回 ok');

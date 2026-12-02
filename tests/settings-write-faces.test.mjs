@@ -50,113 +50,113 @@ import { fileURLToPath } from 'node:url';
 // ═══════════════════════════════════════════════════════════════════════════════════════════
 export const SETTINGS_WRITE_FACES = [
   // ── §1.3 行 1–14:受手术门的 14 个端点(其中行 2、行 11 是 0 settings 写) ───────────────────
-  { endpoint: '/persona', gate: 'surgery', regAt: 2364, endAt: 2418,
-    writeAt: { file: 'api.js', line: 2400, kind: 'endpoint' },
+  { endpoint: '/persona', gate: 'surgery', regAt: 2385, endAt: 2439,
+    writeAt: { file: 'api.js', line: 2421, kind: 'endpoint' },
     reason: '写 persona.* / styles.*(api.js:2400 settings.update(appended ? {persona,styles} : {persona}))' },
 
-  { endpoint: '/persona/check', gate: 'surgery', regAt: 2732, endAt: 2749, writeAt: null,
+  { endpoint: '/persona/check', gate: 'surgery', regAt: 2753, endAt: 2770, writeAt: null,
     reason: '验句预言机,0 settings 写(api.js:2735 自述):只过门、不落盘' },
 
-  { endpoint: '/persona/self-summary', gate: 'surgery', regAt: 2767, endAt: 2788,
-    writeAt: { file: 'api.js', line: 2778, kind: 'endpoint' },
+  { endpoint: '/persona/self-summary', gate: 'surgery', regAt: 2788, endAt: 2809,
+    writeAt: { file: 'api.js', line: 2799, kind: 'endpoint' },
     reason: '写 persona.aiTitle(api.js:2778)' },
 
-  { endpoint: '/persona/hint-adopt', gate: 'surgery', regAt: 2793, endAt: 2822,
+  { endpoint: '/persona/hint-adopt', gate: 'surgery', regAt: 2814, endAt: 2843,
     writeAt: [
-      { file: 'rules.js', line: 81, kind: 'helper', calledFrom: 2808 }, // proposeHabit → persist
-      { file: 'rules.js', line: 81, kind: 'helper', calledFrom: 2810 }, // resolveHabit → persist
+      { file: 'rules.js', line: 81, kind: 'helper', calledFrom: 2829 }, // proposeHabit → persist
+      { file: 'rules.js', line: 81, kind: 'helper', calledFrom: 2831 }, // resolveHabit → persist
     ],
     reason: '写 habits / habitsPending(rules.js:81 ← api.js:2808/2810);**不写 ruleMeta**(ruleMeta 只由 addRule/removeRule 写 = 行 5)' },
 
-  { endpoint: '/persona/rule', gate: 'surgery', regAt: 2835, endAt: 2875,
+  { endpoint: '/persona/rule', gate: 'surgery', regAt: 2856, endAt: 2896,
     writeAt: [
-      { file: 'rules.js', line: 81, kind: 'helper', calledFrom: 2844 }, // removeRule → persist
-      { file: 'rules.js', line: 81, kind: 'helper', calledFrom: 2855 }, // addRule → persist
+      { file: 'rules.js', line: 81, kind: 'helper', calledFrom: 2865 }, // removeRule → persist
+      { file: 'rules.js', line: 81, kind: 'helper', calledFrom: 2876 }, // addRule → persist
     ],
     reason: '写 hardRules / ruleMeta(rules.js:81 ← api.js:2844 removeRule / 2855 addRule)' },
 
-  { endpoint: '/persona/habit', gate: 'surgery', regAt: 2879, endAt: 2911,
+  { endpoint: '/persona/habit', gate: 'surgery', regAt: 2900, endAt: 2932,
     writeAt: [
-      { file: 'rules.js', line: 81, kind: 'helper', calledFrom: 2888 }, // proposeHabit → persist
-      { file: 'rules.js', line: 81, kind: 'helper', calledFrom: 2901 }, // resolveHabit → persist
-      { file: 'rules.js', line: 81, kind: 'helper', calledFrom: 2907 }, // removeHabit → persist
+      { file: 'rules.js', line: 81, kind: 'helper', calledFrom: 2909 }, // proposeHabit → persist
+      { file: 'rules.js', line: 81, kind: 'helper', calledFrom: 2922 }, // resolveHabit → persist
+      { file: 'rules.js', line: 81, kind: 'helper', calledFrom: 2928 }, // removeHabit → persist
     ],
     reason: '写 habits / habitsPending(rules.js:81 ← api.js:2888/2901/2907)' },
 
-  { endpoint: '/persona/habits/scan', gate: 'surgery', regAt: 2915, endAt: 2961,
-    writeAt: { file: 'rules.js', line: 81, kind: 'helper', calledFrom: 2948 },
+  { endpoint: '/persona/habits/scan', gate: 'surgery', regAt: 2936, endAt: 2982,
+    writeAt: { file: 'rules.js', line: 81, kind: 'helper', calledFrom: 2969 },
     reason: '写 habitsPending(rules.js:81 ← api.js:2948 proposeHabit)' },
 
-  { endpoint: '/persona/habits/reflect', gate: 'surgery', regAt: 2965, endAt: 3078,
-    writeAt: { file: 'rules.js', line: 81, kind: 'helper', calledFrom: 3065 },
+  { endpoint: '/persona/habits/reflect', gate: 'surgery', regAt: 2986, endAt: 3099,
+    writeAt: { file: 'rules.js', line: 81, kind: 'helper', calledFrom: 3086 },
     reason: '写 habitsPending(rules.js:81 ← api.js:3065 proposeHabit;另写 kv habits.reflect.* = 运行记录,非 settings)' },
 
-  { endpoint: '/persona/grow', gate: 'surgery', regAt: 3137, endAt: 3172,
-    writeAt: { file: 'api.js', line: 3162, kind: 'endpoint' },
+  { endpoint: '/persona/grow', gate: 'surgery', regAt: 3158, endAt: 3193,
+    writeAt: { file: 'api.js', line: 3183, kind: 'endpoint' },
     reason: '写 persona.*(+styles)(api.js:3162)' },
 
-  { endpoint: '/persona/rollback', gate: 'surgery', regAt: 3175, endAt: 3204,
-    writeAt: { file: 'api.js', line: 3194, kind: 'endpoint' },
+  { endpoint: '/persona/rollback', gate: 'surgery', regAt: 3196, endAt: 3225,
+    writeAt: { file: 'api.js', line: 3215, kind: 'endpoint' },
     reason: '写 persona / styles 回滚(api.js:3194)' },
 
-  { endpoint: '/persona/genesis', gate: 'surgery', regAt: 3600, endAt: 3649, writeAt: null,
+  { endpoint: '/persona/genesis', gate: 'surgery', regAt: 3621, endAt: 3670, writeAt: null,
     reason: '0 settings 写(writeAt:null 白名单第 2 项):唯一写盘 = api.js:3644 memory.kvSet("genesis.last", …),非 settings' },
 
-  { endpoint: '/feedback/apply', gate: 'surgery', regAt: 3670, endAt: 3692,
-    writeAt: { file: 'rules.js', line: 81, kind: 'helper', calledFrom: 3680 },
+  { endpoint: '/feedback/apply', gate: 'surgery', regAt: 3691, endAt: 3713,
+    writeAt: { file: 'rules.js', line: 81, kind: 'helper', calledFrom: 3701 },
     reason: '写 habits(rules.js:81 ← api.js:3680 applySuggestionAsRule → feedback.js:211/213 proposeHabit/resolveHabit)' },
 
-  { endpoint: '/suggestions/apply', gate: 'surgery', regAt: 3718, endAt: 3753,
+  { endpoint: '/suggestions/apply', gate: 'surgery', regAt: 3739, endAt: 3774,
     writeAt: [
-      { file: 'api.js', line: 3739, kind: 'endpoint' },                                // 身份支 sealPhrase
-      { file: 'suggestions.js', line: 32, kind: 'helper', calledFrom: 3741 },           // aiName/userTitle
-      { file: 'rules.js', line: 81, kind: 'helper', calledFrom: 3741 },                 // hardrule 支 → proposeHabit
+      { file: 'api.js', line: 3760, kind: 'endpoint' },                                // 身份支 sealPhrase
+      { file: 'suggestions.js', line: 32, kind: 'helper', calledFrom: 3762 },           // aiName/userTitle
+      { file: 'rules.js', line: 81, kind: 'helper', calledFrom: 3762 },                 // hardrule 支 → proposeHabit
     ],
     reason: '写 sealPhrase(api.js:3739 身份支)+ aiName/userTitle/…(suggestions.js:32 ← api.js:3741)+ habits(rules.js:81 ← 同跳 hardrule 支)。api.js:3739 **只**属于本行(不许挂回 /persona/genesis)' },
 
-  { endpoint: '/import', gate: 'surgery', regAt: 3889, endAt: 3940,
-    writeAt: { file: 'api.js', line: 3923, kind: 'endpoint' },
+  { endpoint: '/import', gate: 'surgery', regAt: 3910, endAt: 3961,
+    writeAt: { file: 'api.js', line: 3944, kind: 'endpoint' },
     reason: '写整包(api.js:3923)' },
 
   // ── §1.3 行 15/16:`/mode/toggle` 两半边(同一 register,两行) ──────────────────────────────
-  { endpoint: '/mode/toggle', half: 'global', gate: 'none', regAt: 2157, endAt: 2238,
-    writeAt: { file: 'api.js', line: 2212, kind: 'endpoint' },
+  { endpoint: '/mode/toggle', half: 'global', gate: 'none', regAt: 2175, endAt: 2259,
+    writeAt: { file: 'api.js', line: 2230, kind: 'endpoint' },
     reason: '全局半边(M24b 起):**confirm:true + 宿主认证;不限定本机**(远端也可设新会话默认);模型原样;不过手术门 ⇒ 写 mode.lastMode(api.js:2212)+ 平台默认档位(api.js:2202 saveSelection,只换 reasoningEffort)' },
 
-  { endpoint: '/mode/toggle', half: 'session', gate: 'none', regAt: 2157, endAt: 2238,
-    writeAt: { file: 'mode.js', line: 91, kind: 'helper', calledFrom: 2234 },
+  { endpoint: '/mode/toggle', half: 'session', gate: 'none', regAt: 2175, endAt: 2259,
+    writeAt: { file: 'mode.js', line: 152, kind: 'helper', calledFrom: 2257 },
     reason: '会话半边:**门已删(D-2),rc.4 后 0 settings 写** —— mode.js:91 只在 opts.setDefault===true 时执行,而 mode.js:105 缺省 false + api.js:2234 显式 {setDefault:false} ⇒ 双侧钉死(仓内无到达点)。登记它只为补集断言:E13 的"第 17 条真调用"不成孤儿' },
 
   // ── §1.3 行 17–19:免手术门的三个已建写面 ────────────────────────────────────────────────
-  { endpoint: '/inject', gate: 'none', regAt: 2512, endAt: 2631,
+  { endpoint: '/inject', gate: 'none', regAt: 2533, endAt: 2652,
     writeAt: [
-      { file: 'api.js', line: 2560, kind: 'endpoint' }, // inject.* 收窄后
-      { file: 'api.js', line: 2571, kind: 'endpoint' }, // persona.enabled + inject.memoryEnabled(入位支)
+      { file: 'api.js', line: 2581, kind: 'endpoint' }, // inject.* 收窄后
+      { file: 'api.js', line: 2592, kind: 'endpoint' }, // persona.enabled + inject.memoryEnabled(入位支)
     ],
     reason: '已知例外(有意不过门,surgery.js:16-18):写 inject.* / persona.enabled(api.js:2560/2571);端点内自有白名单' },
 
-  { endpoint: '/auto', gate: 'none', regAt: 2427, endAt: 2463,
-    writeAt: { file: 'api.js', line: 2447, kind: 'endpoint' },
+  { endpoint: '/auto', gate: 'none', regAt: 2448, endAt: 2484,
+    writeAt: { file: 'api.js', line: 2468, kind: 'endpoint' },
     reason: '免手术门:写 auto 五键(api.js:2447);端点内自有 sanitizeAutoPatch 白名单 + AUTO_NUMBER_RANGES 区间' },
 
-  { endpoint: '/assistant/config', gate: 'none', regAt: 2106, endAt: 2136,
+  { endpoint: '/assistant/config', gate: 'none', regAt: 2124, endAt: 2154,
     writeAt: [
-      { file: 'api.js', line: 2110, kind: 'endpoint' }, // 清空支
-      { file: 'api.js', line: 2125, kind: 'endpoint' }, // 收窄后 patch
+      { file: 'api.js', line: 2128, kind: 'endpoint' }, // 清空支
+      { file: 'api.js', line: 2143, kind: 'endpoint' }, // 收窄后 patch
     ],
     reason: '免手术门:写 assistant.baseUrl/model(api.js:2110 清空支 / 2125 收窄支);端点内双键窄口 + ^https?:// 正则' },
 
   // ── §1.3 行 20/21:rc.4 两个新端点(M21-7 / M21-4 落地后各登记一行) ────────────────────────
-  { endpoint: '/mode/effort', gate: 'confirm', regAt: 2284, endAt: 2347,
-    writeAt: { file: 'api.js', line: 2326, kind: 'endpoint' },
+  { endpoint: '/mode/effort', gate: 'confirm', regAt: 2305, endAt: 2368,
+    writeAt: { file: 'api.js', line: 2347, kind: 'endpoint' },
     reason: 'rc.4 新端点(M21-7):轻确认 + 仅本机;不带 confirmEffort ⇒ 200 confirmation-required + applied:none + 0 写;带 true ⇒ 只写 mode.mapping.<mode>.effort(api.js:2326);不过手术门、不进 surgery-*.jsonl' },
 
-  { endpoint: '/model/background', gate: 'local', regAt: 2689, endAt: 2727,
-    writeAt: { file: 'api.js', line: 2723, kind: 'endpoint' },
+  { endpoint: '/model/background', gate: 'local', regAt: 2710, endAt: 2748,
+    writeAt: { file: 'api.js', line: 2744, kind: 'endpoint' },
     reason: 'rc.4 新端点(M21-4):仅本机 + 类型校验(只收 string)+ 拒 __proto__/constructor/prototype;写 model.background.{provider,model}(api.js:2723);不过手术门' },
 
-  { endpoint: '/toolmask', gate: 'none', regAt: 2476, endAt: 2491,
-    writeAt: { file: 'api.js', line: 2487, kind: 'endpoint' },
+  { endpoint: '/toolmask', gate: 'none', regAt: 2497, endAt: 2512,
+    writeAt: { file: 'api.js', line: 2508, kind: 'endpoint' },
     reason: '免手术门：只写 tools.maskByMode，决定各模式摆出哪些工具，不改变人格身份，与 /auto、/inject 同类' },
 ];
 
@@ -438,9 +438,9 @@ export function runAssertions({ sources, faces }) {
 // ═══════════════════════════════════════════════════════════════════════════════════════════
 // 变异(每条都给"期望变红"的断言码;跑红 = 断言组不是恒真)
 // ═══════════════════════════════════════════════════════════════════════════════════════════
-const SUGGESTIONS_WRITE_LINE = 3739;   // /suggestions/apply 的 api.js 写点(ALIGN-v7 的 3454 在本树 = 3739)
-const GENESIS_GATE_LINE = 3608;        // /persona/genesis 的门行(= ALIGN-v7 的 3323)
-const GENESIS_END_AT = 3649;           // /persona/genesis 的 endAt(= ALIGN-v7 的 3364)
+const SUGGESTIONS_WRITE_LINE = 3755;   // /suggestions/apply 的 api.js 写点(ALIGN-v7 的 3454 在本树 = 3739)
+const GENESIS_GATE_LINE = 3624;        // /persona/genesis 的门行(= ALIGN-v7 的 3323)
+const GENESIS_END_AT = 3665;           // /persona/genesis 的 endAt(= ALIGN-v7 的 3364)
 
 export const MUTATIONS = {
   // MUT-A1:把会话半边的 gateSurgery 加回(ALIGN-v2 §F = "api.js:2207 门加回")
@@ -556,4 +556,6 @@ function main() {
   process.exit(ok ? 0 : 2);
 }
 
-main();
+// 2.1.1:只在**直接运行**时执行断言;被维护脚本 import 时仅导出测量函数(重算行号用)。
+//   否则一次 import 就会跑全套断言并 process.exit,维护脚本拿不到 loadSources/measureRoutes。
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
